@@ -45,6 +45,15 @@ jobs:
           name: amxd
           path: dist/The Stripper.amxd
           if-no-files-found: error
+      - name: Fill in the release notes template
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: sed "s/{{VERSION}}/$VERSION/g" .github/release-notes.md > release-notes.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notes
+          path: release-notes.md
+          if-no-files-found: error
 
   windows:
     needs: build
@@ -79,7 +88,7 @@ jobs:
       - name: Smoke test (silent install and uninstall)
         shell: pwsh
         run: |
-          $setup = (Resolve-Path "dist\TheStripper-Setup-$env:VERSION.exe").Path
+          $setup = (Resolve-Path "dist\TheStripper-$env:VERSION-Windows-Setup.exe").Path
           $flags = @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-")
 
           function Wait-ForRemoval($path) {
@@ -110,7 +119,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows-installer
-          path: dist/TheStripper-Setup-*.exe
+          path: dist/TheStripper-*-Windows-Setup.exe
           if-no-files-found: error
 
   macos:
@@ -150,13 +159,13 @@ jobs:
           cp "dist/The Stripper.amxd" "$STAGE/"
           cp LICENSE "$STAGE/LICENSE.txt"
           cp installer/macos/README.txt "$STAGE/README.txt"
-          hdiutil create -volname "The Stripper" -srcfolder "$STAGE" -ov -format UDZO "dist/TheStripper-$VERSION.dmg"
+          hdiutil create -volname "The Stripper" -srcfolder "$STAGE" -ov -format UDZO "dist/TheStripper-$VERSION-macOS.dmg"
       - name: Verify DMG contents
         run: |
           set -euo pipefail
           MOUNT="$RUNNER_TEMP/dmg-mount"
           mkdir -p "$MOUNT"
-          hdiutil attach "dist/TheStripper-$VERSION.dmg" -mountpoint "$MOUNT" -nobrowse -quiet
+          hdiutil attach "dist/TheStripper-$VERSION-macOS.dmg" -mountpoint "$MOUNT" -nobrowse -quiet
           test -f "$MOUNT/Install The Stripper.app/Contents/Resources/The Stripper.amxd"
           test -x "$MOUNT/Install The Stripper.app/Contents/Resources/detect-user-library.sh"
           test -f "$MOUNT/README.txt"
@@ -165,7 +174,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: macos-installer
-          path: dist/TheStripper-*.dmg
+          path: dist/TheStripper-*-macOS.dmg
           if-no-files-found: error
 
   release:
@@ -184,13 +193,15 @@ jobs:
       # GitHub replaces spaces in asset names with dots ("The.Stripper.amxd"), and Live names the
       # device after its file, so the manual download ships zipped to keep "The Stripper.amxd".
       - name: Zip the device for manual install
-        run: cd assets/amxd && zip -q "../TheStripper-$VERSION-device.zip" "The Stripper.amxd"
+        run: cd assets/amxd && zip -q "../TheStripper-$VERSION-Device-Only.zip" "The Stripper.amxd"
+      # --notes is prepended to GitHub's generated changelog.
       - name: Create draft release
         run: |
           set -euo pipefail
           PRERELEASE=""
           case "$TAG" in *-*) PRERELEASE="--prerelease" ;; esac
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --generate-notes $PRERELEASE \
-            "assets/TheStripper-$VERSION-device.zip" \
-            assets/windows-installer/TheStripper-Setup-*.exe \
-            assets/macos-installer/TheStripper-*.dmg
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft $PRERELEASE \
+            --generate-notes --notes "$(cat assets/notes/release-notes.md)" \
+            "assets/TheStripper-$VERSION-Device-Only.zip" \
+            assets/windows-installer/TheStripper-*-Windows-Setup.exe \
+            assets/macos-installer/TheStripper-*-macOS.dmg

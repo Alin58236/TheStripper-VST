@@ -1,6 +1,6 @@
 ; Inno Setup 6 script for The Stripper.
 ; Build:  ISCC /DAppVersion=1.0.0 installer\windows\TheStripper.iss   (needs dist\The Stripper.amxd)
-; Output: dist\TheStripper-Setup-<version>.exe
+; Output: dist\TheStripper-<version>-Windows-Setup.exe
 ;
 ; The default install folder is the "Presets\Audio Effects\Max Audio Effect" folder of the
 ; Ableton User Library, read from the newest %APPDATA%\Ableton\Live *\Preferences\Library.cfg.
@@ -30,7 +30,7 @@ PrivilegesRequired=lowest
 Uninstallable=yes
 UninstallDisplayName=The Stripper (Max for Live device)
 OutputDir=..\..\dist
-OutputBaseFilename=TheStripper-Setup-{#AppVersion}
+OutputBaseFilename=TheStripper-{#AppVersion}-Windows-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
