@@ -3,23 +3,70 @@ const path = require("node:path");
 
 const ROOT = path.join(__dirname, "..");
 const OUT_PATH = path.join(ROOT, "dist", "The Stripper.amxd");
-const TEMPLATE_PATH =
-  process.env.THESTRIPPER_TEMPLATE ||
-  "C:\\ProgramData\\Ableton\\Live 12 Suite\\Resources\\Misc\\Max Devices\\Max Audio Effect.amxd";
-
-const HEADER_BYTES = 32;
 const AMXD_AUDIO_EFFECT = 1633771873;
 const DEVICE_WIDTH = 640;
 const DEVICE_HEIGHT = 169;
 
-function readTemplatePatcher() {
-  if (!fs.existsSync(TEMPLATE_PATH)) {
-    throw new Error(`Live's Max Audio Effect template not found at ${TEMPLATE_PATH} (set THESTRIPPER_TEMPLATE)`);
-  }
-  const raw = fs.readFileSync(TEMPLATE_PATH);
-  const json = raw.subarray(HEADER_BYTES, raw.length - 1).toString("utf8");
-  return JSON.parse(json).patcher;
-}
+// Top-level patcher settings of a stock Max Audio Effect device. `boxes` and `lines` are
+// placeholders that keep their key position; buildPatcherJson replaces them.
+const BASE_PATCHER = {
+  fileversion: 1,
+  appversion: { major: 8, minor: 1, revision: 2, architecture: "x64", modernui: 1 },
+  classnamespace: "box",
+  rect: [236, 105, 385, 229],
+  openrect: [0, 0, 0, 169],
+  bglocked: 0,
+  openinpresentation: 0,
+  default_fontsize: 10,
+  default_fontface: 0,
+  default_fontname: "Arial Bold",
+  gridonopen: 1,
+  gridsize: [8, 8],
+  gridsnaponopen: 1,
+  objectsnaponopen: 1,
+  statusbarvisible: 2,
+  toolbarvisible: 1,
+  lefttoolbarpinned: 0,
+  toptoolbarpinned: 0,
+  righttoolbarpinned: 0,
+  bottomtoolbarpinned: 0,
+  toolbars_unpinned_last_save: 0,
+  tallnewobj: 0,
+  boxanimatetime: 500,
+  enablehscroll: 1,
+  enablevscroll: 1,
+  devicewidth: 0,
+  description: "",
+  digest: "",
+  tags: "",
+  style: "",
+  subpatcher_template: "",
+  boxes: [],
+  lines: [],
+  dependency_cache: [],
+  latency: 0,
+  project: {
+    version: 1,
+    creationdate: 3590052493,
+    modificationdate: 3590052493,
+    viewrect: [0, 0, 300, 500],
+    autoorganize: 1,
+    hideprojectwindow: 1,
+    showdependencies: 1,
+    autolocalize: 0,
+    contents: { patchers: {} },
+    layout: {},
+    searchpath: {},
+    detailsvisible: 0,
+    amxdtype: AMXD_AUDIO_EFFECT,
+    readonly: 0,
+    devpathtype: 0,
+    devpath: ".",
+    sortmode: 0,
+    viewmode: 0,
+  },
+  autosave: 0,
+};
 
 function bundleSources() {
   const read = (name) => fs.readFileSync(path.join(ROOT, "src", name), "utf8");
@@ -328,10 +375,10 @@ function withMaxIds(boxes, lines) {
   };
 }
 
-function buildPatcherJson(template, deviceCode, viewCode) {
+function buildPatcherJson(deviceCode, viewCode) {
   const { boxes, lines } = buildPatcher(deviceCode, viewCode);
   const patcher = {
-    ...template,
+    ...BASE_PATCHER,
     appversion: { major: 9, minor: 0, revision: 5, architecture: "x64", modernui: 1 },
     rect: [100, 100, 1400, 900],
     openrect: [0, 0, DEVICE_WIDTH, DEVICE_HEIGHT],
@@ -339,7 +386,7 @@ function buildPatcherJson(template, deviceCode, viewCode) {
     devicewidth: DEVICE_WIDTH,
     boxes,
     lines,
-    project: { ...template.project, amxdtype: AMXD_AUDIO_EFFECT },
+    project: { ...BASE_PATCHER.project, amxdtype: AMXD_AUDIO_EFFECT },
   };
   return JSON.stringify({ patcher }, null, "\t");
 }
@@ -369,7 +416,7 @@ function encodeAmxd(json) {
 
 function build(outPath = OUT_PATH) {
   const { deviceCode, viewCode } = bundleSources();
-  const json = buildPatcherJson(readTemplatePatcher(), deviceCode, viewCode);
+  const json = buildPatcherJson(deviceCode, viewCode);
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, encodeAmxd(json));
   return outPath;

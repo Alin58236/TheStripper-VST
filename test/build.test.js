@@ -280,3 +280,22 @@ test("view paints MIDI previews, hides the threshold interaction and flags MIDI 
   run("onpointerdown({ clientX: 100, clientY: 20 })");
   assert.equal(sent.length, 1, "clip resets MIDI rendering back to the audio threshold");
 });
+
+test("build is self-contained: no Live install paths or template env var", () => {
+  const source = fs.readFileSync(path.join(root, "tools", "build.js"), "utf8");
+  assert.doesNotMatch(source, /ProgramData|Ableton|THESTRIPPER_TEMPLATE/);
+});
+
+test("build succeeds without any environment variables", () => {
+  const isolated = path.join(root, "dist", "isolated-env-check.amxd");
+  const { build } = require("../tools/build.js");
+  const saved = { ...process.env };
+  for (const key of Object.keys(process.env)) delete process.env[key];
+  try {
+    build(isolated);
+  } finally {
+    Object.assign(process.env, saved);
+  }
+  assert.deepEqual(fs.readFileSync(isolated), bytes);
+  fs.rmSync(isolated);
+});
