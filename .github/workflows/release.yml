@@ -15,7 +15,13 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      # The repository uses SHA-256 object hashes, which actions/checkout cannot fetch.
+      # A plain clone detects the object format itself.
+      - name: Check out the tagged commit
+        shell: bash
+        run: |
+          git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" .
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -46,7 +52,13 @@ jobs:
     env:
       VERSION: ${{ needs.build.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      # The repository uses SHA-256 object hashes, which actions/checkout cannot fetch.
+      # A plain clone detects the object format itself.
+      - name: Check out the tagged commit
+        shell: bash
+        run: |
+          git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" .
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - uses: actions/download-artifact@v4
         with:
           name: amxd
@@ -107,7 +119,13 @@ jobs:
     env:
       VERSION: ${{ needs.build.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      # The repository uses SHA-256 object hashes, which actions/checkout cannot fetch.
+      # A plain clone detects the object format itself.
+      - name: Check out the tagged commit
+        shell: bash
+        run: |
+          git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" .
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - uses: actions/setup-node@v4
         with:
           node-version: 20
