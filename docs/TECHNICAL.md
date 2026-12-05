@@ -522,13 +522,18 @@ re-signed ad hoc). `detect-user-library.sh [prefs-root]` is POSIX sh using only 
 
 1. `build` (ubuntu): tag must equal `v` + `package.json` version (a suffix such as `-rc1` is allowed,
    the part before the first `-` must match), `npm test`, `npm run build`, upload the `.amxd`.
-2. `windows`: compile the installer (installs Inno Setup via Chocolatey if missing), then smoke test:
+2. `windows`: compile the installer on GitHub's runner (Inno Setup is normally preinstalled there; if
+   not, the job installs it with the runner's built-in Chocolatey), then smoke test:
    silent install to a temp folder, check the file, silent uninstall, check it is gone; repeat with the
    default folder (the runner has no Live, so this exercises the Documents fallback).
 3. `macos`: run `test/installer.test.js`, build the app and DMG, mount it and check its contents.
 4. `release`: `gh release create <tag> --draft --generate-notes` with `TheStripper-<ver>-device.zip` (the
    `.amxd`, zipped because GitHub turns spaces in asset names into dots), the `.exe` and the `.dmg`
    (`--prerelease` for tags containing `-`). It is a draft: review and publish it by hand.
+
+End users need none of these tools: the `.exe` and `.dmg` are self-contained. To compile the Windows
+installer locally instead of in CI, install Inno Setup 6 once (`winget install JRSoftware.InnoSetup`),
+run `npm run build`, then `ISCC /DAppVersion=1.0.0 installer\windows\TheStripper.iss`.
 
 To cut a release: bump `package.json`, merge, then `git tag v1.0.0 && git push origin v1.0.0`.
 To try the pipeline first, push `v1.0.0-rc1`, then delete the draft and the tag.
