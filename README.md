@@ -1,4 +1,4 @@
-# TheStripper-VST
+# The Stripper
 The Stripper is a Max For Live device that does exactly what the name says. It strips.. Silence in wav clips. Because Ableton doesn't bother to introduce that feature after 13 major versions...
 
 ---
