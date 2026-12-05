@@ -211,3 +211,72 @@ test("dial defaults", () => {
   assert.equal(initial("Pre"), 40);
   assert.equal(initial("Post"), 100);
 });
+
+const midiToggle = () => [...boxes.values()].find((b) => b.varname === "MIDI");
+
+test("MIDI toggle is a visible, saved toggle parameter defaulting to off", () => {
+  const toggle = midiToggle();
+  assert.equal(toggle.maxclass, "live.text");
+  assert.notEqual(toggle.mode, 0);
+  assert.equal(toggle.text, "MIDI");
+  assert.equal(toggle.texton, "MIDI");
+  const param = toggle.saved_attribute_attributes.valueof;
+  assert.deepEqual(param.parameter_enum, ["off", "on"]);
+  assert.equal(param.parameter_type, 2);
+  assert.deepEqual(param.parameter_initial, [0]);
+  assert.equal(param.parameter_initial_enable, 1);
+  assert.equal(param.parameter_invisible, undefined);
+  assert.equal(param.parameter_longname, "MIDI");
+});
+
+test("MIDI toggle feeds prepend midi into the codebox and is never banged (a bang flips live.text)", () => {
+  const toggle = midiToggle();
+  const [toPrepend] = linesFrom(toggle.id);
+  assert.equal(toPrepend.source[1], 0);
+  const prepend = boxes.get(toPrepend.destination[0]);
+  assert.equal(prepend.text, "prepend midi");
+  assert.deepEqual(linesFrom(prepend.id).map((l) => l.destination[0]), [byClass("v8.codebox").id]);
+  const incoming = patcher.lines.map((l) => l.patchline).filter((l) => l.destination[0] === toggle.id);
+  assert.deepEqual(incoming, []);
+});
+
+test("device reads the saved MIDI toggle value at init by scripting name", () => {
+  const code = byClass("v8.codebox").code;
+  assert.match(code, /getnamed\("MIDI"\)/);
+  assert.match(code, /getvalueof\(\)/);
+});
+
+test("button row is MIDI 44, Analyze 92, Strip Silence 94 with 4px gaps", () => {
+  const rectOf = (varname) => [...boxes.values()].find((b) => b.varname === varname).presentation_rect;
+  assert.deepEqual(rectOf("MIDI"), [396, 136, 44, 22]);
+  assert.deepEqual(rectOf("Analyze"), [444, 136, 92, 22]);
+  assert.deepEqual(rectOf("Strip Silence"), [540, 136, 94, 22]);
+});
+
+test("view paints MIDI previews, hides the threshold interaction and flags MIDI off", () => {
+  const { context, calls, sent } = loadView();
+  const run = (code) => vm.runInContext(code, context);
+  const shownText = () => calls.filter((c) => c[0] === "show_text").map((c) => c[1]);
+  const paintPreview = (code) => {
+    calls.length = 0;
+    run(code);
+    run("paint()");
+    assert.ok(calls.some((c) => c[0] === "fill"));
+  };
+  paintPreview("midienabled(1); clip(8, 'Piano'); midinotes(0, 0.25, 0, 0.5, 1, 1, 0.9, 1, 0.5); regions(2, 4, 0, 0.3, 0.5, 1)");
+  assert.ok(!shownText().some((t) => t.includes("MIDI off")));
+  assert.ok(!shownText().some((t) => t.includes("dB")), "no threshold label for MIDI");
+  paintPreview("midienabled(0)");
+  assert.ok(shownText().some((t) => t.includes("MIDI off")));
+
+  run("onpointerdown({ clientX: 100, clientY: 20 })");
+  assert.equal(sent.length, 0);
+
+  paintPreview("envelope(...Array.from({length: 380}, () => -30)); regions(1, 2, 0, 0.5)");
+  assert.ok(!shownText().some((t) => t.includes("MIDI off")));
+  assert.ok(shownText().some((t) => t.includes("dB")));
+
+  paintPreview("midinotes(0, 0.5, 0.5); clip(4, 'Next')");
+  run("onpointerdown({ clientX: 100, clientY: 20 })");
+  assert.equal(sent.length, 1, "clip resets MIDI rendering back to the audio threshold");
+});

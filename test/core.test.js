@@ -340,3 +340,138 @@ test("formatResultLines: dry run, singular, nothing skipped", () => {
     ["Analysis", "1 clip · 1 region", "12s silence would be removed", "0.3s"]
   );
 });
+
+const note = (start, duration, pitch = 60, mute = 0) => ({ note_id: 1, pitch, start_time: start, duration, velocity: 100, mute });
+
+
+test("parseNotes: string, joined array, object", () => {
+  const raw = { notes: [note(1, 0.5, 64), note(2, 1, 67, 1)] };
+  const expected = [
+    { start: 1, end: 1.5, pitch: 64, mute: false },
+    { start: 2, end: 3, pitch: 67, mute: true },
+  ];
+  const json = JSON.stringify(raw);
+  assert.deepEqual(core.parseNotes(json), expected);
+  assert.deepEqual(core.parseNotes([json.slice(0, 15), json.slice(15)]), expected);
+  assert.deepEqual(core.parseNotes(raw), expected);
+});
+
+test("parseNotes: empty note list", () => {
+  assert.deepEqual(core.parseNotes('{"notes":[]}'), []);
+});
+
+test("parseNotes: throws on garbage", () => {
+  assert.throws(() => core.parseNotes("not json"));
+  assert.throws(() => core.parseNotes({ nope: 1 }));
+  assert.throws(() => core.parseNotes(undefined));
+});
+
+test("msToBeats", () => {
+  near(core.msToBeats(500, 120), 1);
+  near(core.msToBeats(1000, 60), 1);
+  near(core.msToBeats(0, 140), 0);
+});
+
+const beats = { minSilenceBeats: 0.5, preBeats: 0, postBeats: 0 };
+const span = (start, end) => ({ start, end });
+const notesAt = (...pairs) => pairs.map(([start, end]) => ({ start, end, pitch: 60, mute: false }));
+
+test("midiRegions: merges overlapping and touching notes", () => {
+  const r = core.midiRegions(notesAt([0, 2], [1, 3], [3, 4]), 0, 8, beats);
+  assert.deepEqual(r, [span(0, 4)]);
+});
+
+test("midiRegions: sorts unordered notes", () => {
+  const r = core.midiRegions(notesAt([5, 6], [0, 1]), 0, 8, beats);
+  assert.deepEqual(r, [span(0, 1), span(5, 6)]);
+});
+
+test("midiRegions: merges gaps shorter than minSilence, keeps longer ones", () => {
+  const r = core.midiRegions(notesAt([0, 1], [1.25, 2], [4, 5]), 0, 8, beats);
+  assert.deepEqual(r, [span(0, 2), span(4, 5)]);
+});
+
+test("midiRegions: a note starting before the range and sounding into it counts, clipped", () => {
+  const r = core.midiRegions(notesAt([-2, 1], [5, 6]), 0, 8, beats);
+  assert.deepEqual(r, [span(0, 1), span(5, 6)]);
+});
+
+test("midiRegions: notes entirely outside the range are ignored", () => {
+  const r = core.midiRegions(notesAt([-3, -1], [2, 3], [9, 10], [8, 9]), 0, 8, beats);
+  assert.deepEqual(r, [span(2, 3)]);
+});
+
+test("midiRegions: clips to a range that does not start at zero", () => {
+  const r = core.midiRegions(notesAt([2, 5], [9, 12]), 4, 10, beats);
+  assert.deepEqual(r, [span(4, 5), span(9, 10)]);
+});
+
+test("midiRegions: padding is applied and clamped to the range", () => {
+  const r = core.midiRegions(notesAt([0.5, 1], [6, 7.5]), 0, 8, { ...beats, preBeats: 1, postBeats: 1 });
+  assert.deepEqual(r, [span(0, 2), span(5, 8)]);
+});
+
+test("midiRegions: regions touching after padding merge", () => {
+  const r = core.midiRegions(notesAt([0, 1], [3, 4]), 0, 8, { ...beats, preBeats: 0.5, postBeats: 0.5 });
+  assert.deepEqual(r, [span(0, 1.5), span(2.5, 4.5)]);
+  const merged = core.midiRegions(notesAt([0, 1], [3, 4]), 0, 8, { ...beats, preBeats: 1, postBeats: 1 });
+  assert.deepEqual(merged, [span(0, 5)]);
+});
+
+test("midiRegions: muted notes count as sound", () => {
+  const notes = [{ start: 1, end: 2, pitch: 60, mute: true }];
+  assert.deepEqual(core.midiRegions(notes, 0, 4, beats), [span(1, 2)]);
+});
+
+test("midiRegions: no notes gives no regions", () => {
+  assert.deepEqual(core.midiRegions([], 0, 8, beats), []);
+  assert.deepEqual(core.midiRegions(notesAt([9, 10]), 0, 8, beats), []);
+});
+
+test("midiRegions: a note covering the whole range is a no-op region", () => {
+  const regions = core.midiRegions(notesAt([-1, 20]), 4, 8, beats);
+  assert.deepEqual(regions, [span(4, 8)]);
+  assert.equal(core.isNoOp([span(0, 4)], 4), true);
+});
+
+test("planMidiEdits: destinations keep original positions", () => {
+  const clip = { loopStart: 2, loopEnd: 10, startTime: 16 };
+  const plan = core.planMidiEdits(clip, [span(3, 4), span(6, 9.5)]);
+  assert.deepEqual(plan, [
+    { loopStart: 3, loopEnd: 4, destBeat: 17, lengthBeats: 1 },
+    { loopStart: 6, loopEnd: 9.5, destBeat: 20, lengthBeats: 3.5 },
+  ]);
+});
+
+test("midiPreviewNotes: normalizes x over the range and y by pitch", () => {
+  const notes = [
+    { start: 0, end: 2, pitch: 40, mute: false },
+    { start: 4, end: 8, pitch: 60, mute: false },
+    { start: 2, end: 3, pitch: 50, mute: true },
+  ];
+  assert.deepEqual(core.midiPreviewNotes(notes, 0, 8), [0, 0.25, 0, 0.5, 1, 1, 0.25, 0.375, 0.5]);
+});
+
+test("midiPreviewNotes: single pitch sits in the middle", () => {
+  const out = core.midiPreviewNotes(notesAt([0, 4]), 0, 8);
+  assert.deepEqual(out, [0, 0.5, 0.5]);
+});
+
+test("midiPreviewNotes: clips to the range and excludes outside notes", () => {
+  const notes = [
+    { start: -2, end: 2, pitch: 30, mute: false },
+    { start: 6, end: 12, pitch: 70, mute: false },
+    { start: 10, end: 12, pitch: 127, mute: false },
+  ];
+  assert.deepEqual(core.midiPreviewNotes(notes, 0, 8), [0, 0.25, 0, 0.75, 1, 1]);
+});
+
+test("midiPreviewNotes: no visible notes gives an empty list", () => {
+  assert.deepEqual(core.midiPreviewNotes([], 0, 8), []);
+  assert.deepEqual(core.midiPreviewNotes(notesAt([9, 10]), 0, 8), []);
+});
+
+test("shiftRegions: moves regions by an offset", () => {
+  assert.deepEqual(core.shiftRegions([span(4, 5), span(9, 10)], -4), [span(0, 1), span(5, 6)]);
+  assert.deepEqual(core.shiftRegions([], -4), []);
+});

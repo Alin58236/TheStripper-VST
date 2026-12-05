@@ -1,7 +1,7 @@
 # Technical Documentation — The Stripper (Max for Live)
 
 Audience: developers maintaining or extending the device. For usage, see the [README](../README.md).
-Original design specs: [PLAN.md](PLAN.md) (engine) and [PLAN-UI.md](PLAN-UI.md) (display).
+Original design specs: [PLAN.md](PLAN.md) (engine), [PLAN-UI.md](PLAN-UI.md) (display) and [PLAN-MIDI.md](PLAN-MIDI.md) (MIDI clips).
 
 ---
 
@@ -9,7 +9,8 @@ Original design specs: [PLAN.md](PLAN.md) (engine) and [PLAN-UI.md](PLAN-UI.md) 
 
 The Stripper is a Max for Live **audio effect** (`.amxd`) for Ableton Live 12 (bundled Max 9).
 It splits arrangement audio clips at silent gaps: every sound region becomes its own clip at its
-original timeline position, and the silence becomes empty arrangement space.
+original timeline position, and the silence becomes empty arrangement space. With the MIDI toggle
+on, arrangement MIDI clips are split the same way at gaps between notes (see [PLAN-MIDI.md](PLAN-MIDI.md)).
 
 **Goals**
 - Non-destructive: audio files are never written; only clip boundaries change.
@@ -35,7 +36,7 @@ arrangement or clips, and Live doesn't support ARA. Max for Live exposes the **L
 ```mermaid
 flowchart LR
   subgraph Patch["The Stripper.amxd (patcher)"]
-    UI["live.dial ×5<br/>live.menu<br/>live.text ×2"]
+    UI["live.dial ×5<br/>live.menu<br/>live.text ×3"]
     TD["live.thisdevice"]
     TC["themecolor ×9"]
     CB["v8.codebox<br/>core.js + device.js<br/>(engine)"]
@@ -60,7 +61,7 @@ flowchart LR
 
 | File | Runs in | Responsibility | Max APIs |
 |---|---|---|---|
-| `src/core.js` | both scripts + Node tests | Pure logic: levels, region detection, warp math, edit planning, chunking, formatting | none (enforced by test) |
+| `src/core.js` | both scripts + Node tests | Pure logic: levels, region detection, warp math, note parsing and MIDI regions, edit planning, chunking, formatting | none (enforced by test) |
 | `src/device.js` | `v8.codebox` | Engine: settings, job pipeline, analysis engine, preview, arrangement editing | `LiveAPI`, `Buffer`, `Task`, `outlet`, `post` |
 | `src/view.js` | `v8ui` | Display: paints preview/progress/results, threshold dragging | `mgraphics`, `outlet` |
 | `tools/build.js` | Node | Bundles sources, generates patcher JSON, writes `.amxd` | none |
@@ -99,13 +100,16 @@ sequenceDiagram
   UI->>CB: threshold / minsilence / minsound / prepad / postpad / scope
   CB->>V: threshold (+ regions if a preview exists)
   T->>CB: init (leftmost outlet, last)
-  CB->>CB: rename buffer~, create Buffer, observe detail_clip
+  CB->>CB: rename buffer~, create Buffer, observe detail_clip, read MIDI toggle
   CB->>V: status Ready
 ```
 
 `init()` gives the `buffer~` a unique name (`stripsil_<time>_<rand>`) with `set <name>`, then binds
 a JS `Buffer` to it. Max for Live's `---` name substitution doesn't apply inside JS strings,
 so the name is created at runtime instead.
+
+The MIDI toggle is deliberately **not** banged: a bang flips a `live.text` toggle. `init()` reads its
+saved value with `this.patcher.getnamed("MIDI").getvalueof()` instead (falling back to off).
 
 Message handler naming: padding handlers are `prepad`/`postpad` because a handler named `post`
 would shadow Max's global `post()` logger.
@@ -134,16 +138,28 @@ stateDiagram-v2
   Finished --> Idle: results + summary
 ```
 
-1. **Collect.** Iterate `live_set tracks`. Keep tracks with `has_audio_input == 1`,
-   `is_foldable == 0` (not a group), `is_frozen == 0`, and, when Scope is "Soloed", `solo == 1`.
+1. **Collect.** Iterate `live_set tracks`. Keep tracks with `has_audio_input == 1` (or
+   `has_midi_input == 1` when the MIDI toggle is on), `is_foldable == 0` (not a group),
+   `is_frozen == 0`, and, when Scope is "Soloed", `solo == 1`.
    Queue every id in each track's `arrangement_clips`.
 2. **Per clip:** `readClip()` reads every property needed up front (§6), then `skipReason()`:
    not audio, looped, non-WAV/AIFF extension, unwarped while tempo is automated
    (`master_track mixer_device song_tempo` → `automation_state != 0`), or warped with fewer than 2 warp markers.
-3. **Analyze** via the shared analysis engine (§4.2).
+   MIDI clips only have two rules: "MIDI disabled" (toggle off, defensive) and looped.
+3. **Analyze** via the shared analysis engine (§4.2). MIDI clips skip the engine (no buffer reads):
+   `processMidiClip` computes `midiRegions` synchronously from the notes read with
+   `get_all_notes_extended`, then continues at step 4.
 4. **Decide.** `isAllZero` → skip ("could not read audio"). `detectRegions` → `isNoOp` (no
    regions, or one region spanning the whole clip) → skip ("nothing to strip").
-5. **Edit** (strip only) with `stripClip()` (§5), then record stats and timing.
+5. **Edit** (strip only) with `stripClip()` (§5), then record stats and timing. Audio and MIDI
+   share `finishClip()` from this point; the plan is passed as a function so a planning error
+   still becomes an "edit failed" skip. For MIDI the timing log reads `analysis Xms` (the note
+   computation, normally ~0 ms).
+
+**MIDI regions** (`midiRegions`, §7): "silence" is time with no note sounding, muted notes count
+as sound, and Min Silence / Pre / Post are converted from ms to beats with `msToBeats` at the
+job's tempo. Threshold and Min Sound don't apply, since dropping a short region would hide notes.
+An empty clip yields no regions, so `isNoOp` skips it and it is never deleted.
 
 Every step is scheduled with `defer()` (a `Task` at 0 ms), so each clip is processed in its own
 scheduler slice and the UI keeps redrawing between clips. `runGuarded()` wraps each task, and any
@@ -188,6 +204,12 @@ Paths from Live are normalized to forward slashes for Max.
   Changes during a job are ignored.
 - Preview uses the same engine and skip rules except "looped" and the tempo-automation rule.
   Session clips can be previewed.
+- MIDI clips are always previewed, whatever the toggle state, without the analysis engine:
+  `showMidiPreview` reads the notes and tempo, stores `preview = { kind: "midi", notes, rangeStart,
+  rangeEnd, tempo, clipId }` and sends `clip`, `midinotes`, then `regions`. A clip with no notes in
+  range shows `empty "No notes in clip"`. `sendRegions()` branches on `preview.kind`
+  (`"audio"` or `"midi"`), so settings changes recompute MIDI regions from the stored notes with
+  no LOM access.
 - After loading, it keeps the full-resolution `levels` in memory. Every settings change re-runs
   `detectRegions()` on them (cheap: about 30 k windows for 5 minutes) and sends `regions` to the
   view. No re-read is needed.
@@ -230,7 +252,8 @@ sequenceDiagram
 **Setting boundaries without hitting constraints.** `setSpan` sets the end to a safe maximum,
 then the start, then the real end. That avoids Live rejecting a start later than the current end,
 or an end earlier than the current start. The maximum is unit-specific: `loopEnd` for the loop
-pair, `endMarker` for the marker pair.
+pair, `endMarker` for the marker pair. The marker pair is set for warped audio clips and for all
+MIDI clips (`usesBeatMarkers`), which is the only editing difference between the two.
 
 **Verification.** After shaping, the scratch's arrangement length must match the planned length
 within 0.01 beat. Otherwise an error is thrown with the actual property values in the message.
@@ -279,6 +302,13 @@ LOM units differ by warp state:
 **Warp mapping**, `beatToSec` / `secToBeat`: piecewise-linear interpolation between sorted warp
 markers, extrapolating with the first/last segment's slope.
 
+**MIDI clips.** Everything is in clip beats, so no conversion is needed. The analysis range is
+`[loop_start, loop_end]` (the clip start/end when not looping), notes from
+`get_all_notes_extended` are `start_time` / `duration` in absolute clip beats, and `planMidiEdits`
+maps each region `[s, e]` to loop `s..e`, destination `start_time + (s − loop_start)` and length
+`e − s`. Tempo only matters for converting the Min Silence / Pre / Post milliseconds to beats and
+for the header durations, so tempo automation never causes a MIDI skip.
+
 **Edit plan**, `planClipEdits`, for each region `[s, e]` in file seconds:
 
 | | loop_start / loop_end | destination (beats) | expected length (beats) |
@@ -304,6 +334,18 @@ file, before clip gain.
 5. Pad each by `preSec` / `postSec`, clamped to `[0, durationSec]`.
 6. Merge segments that now overlap or touch (1e-9 s tolerance for float error).
 
+**`midiRegions(notes, rangeStart, rangeEnd, p)`** (beats, `p = { minSilenceBeats, preBeats, postBeats }`)
+1. Keep notes overlapping the range, clipped to it (a note that starts before the range but sounds
+   into it counts).
+2. Sort and merge overlapping or touching notes.
+3. Merge gaps shorter than `minSilenceBeats`.
+4. Pad by `preBeats` / `postBeats`, clamp to the range and merge touching regions.
+
+Regions are in absolute clip beats. `isNoOp` is applied to the regions shifted by `-rangeStart`
+(`shiftRegions`). `parseNotes` accepts a JSON string, an array of string pieces or an object, like
+`parseWarpMarkers`. `midiPreviewNotes` flattens visible notes to `x0 x1 y` triples for the view
+(x over the range, y by pitch between the lowest and highest visible note, 0.5 for a single pitch).
+
 **Safety rules:** `isNoOp` treats *no regions* as a no-op. An all-silent result more likely means
 a bad threshold or a failed read, so the clip is skipped, never deleted. `isAllZero` catches
 reads that returned only digital silence.
@@ -317,8 +359,10 @@ reads that returned only digital silence.
 | `status` | text… | Footer text. Text starting with `Error` is drawn in `live_alert` |
 | `empty` | text… | Mode **empty** with a centered hint |
 | `loading` | frac, name… | Mode **loading**: progress bar + "Loading <name>" |
-| `clip` | durationSec, name… | Mode **preview**, resets envelope and regions |
-| `envelope` | dB × 380 | Envelope bars (≥ -120 dB) |
+| `clip` | durationSec, name… | Mode **preview**, resets envelope, notes and regions |
+| `envelope` | dB × 380 | Envelope bars (≥ -120 dB). Switches to audio rendering |
+| `midinotes` | x0 x1 y … | Switches the preview to MIDI rendering and replaces the envelope. Each note is a 2px bar, `y` = 1 for the highest pitch |
+| `midienabled` | 0 or 1 | Mirrors the MIDI toggle. A MIDI preview with it off appends `· MIDI off` to the header |
 | `regions` | count, silenceSec, s0 e0 s1 e1… | Kept regions normalized to 0..1, plus header stats |
 | `threshold` | dB | Threshold line position |
 | `progress` | frac, text… | Mode **running**: progress bar + text |
@@ -330,6 +374,10 @@ through `route threshold` into the Threshold `live.dial`. The dial is the single
 it outputs to the engine, which echoes `threshold` back to the view. The view doesn't re-emit on
 incoming `threshold`, so there's no feedback loop, and the value stays a real Live parameter that
 is saved, automatable and mappable.
+
+MIDI previews use the same header, silence spans and region logic as audio. They draw no
+threshold line and don't start threshold drags. The `midi` handler in the engine forwards the
+toggle as `midienabled`; the view keeps it across `clip` messages.
 
 **Rendering.** `mgraphics` with `relative_coords = 0`. Display scale is -90..0 dB (`dbToUnit` /
 `unitToDb`, matching the dial range). Text is measured after the font is set (`drawText` →
@@ -360,7 +408,9 @@ offset  bytes  content
 ```
 
 `project.amxdtype = 1633771873` (`"aaaa"` as an integer). Presentation size is 640 × 169, opened
-in presentation mode.
+in presentation mode. The MIDI toggle is a `live.text` in toggle mode (the real toggle shape
+omits the `mode` key; only buttons write `"mode": 0`) with a visible, saved `off`/`on` parameter.
+The button row at y = 136 is MIDI (44 wide), Analyze (92), Strip Silence (94), 4px apart.
 
 **Dependency:** the build needs Live installed (template path). `dist/` is gitignored; distribute
 the `.amxd` via GitHub Releases.
@@ -375,8 +425,8 @@ npm test     # node --test (built-in runner, zero dependencies)
 
 | Suite | Covers |
 |---|---|
-| `test/core.test.js` | Every `core.js` function: levels, detection rules, warp interpolation/extrapolation, id/warp parsing, range clamping, edit plans (warped/unwarped), chunking, formatting |
-| `test/build.test.js` | `.amxd` header/length/NUL, JSON validity, `obj-N` ids, every patchline in range, codebox/v8ui wiring, themecolor chains and trigger order, presentation rects inside 640×169 with no overlaps, dial defaults, both embedded scripts parse, `core.js` free of Max globals, view.js paints every mode against a stubbed `mgraphics` |
+| `test/core.test.js` | Every `core.js` function: levels, detection rules, warp interpolation/extrapolation, id/warp parsing, range clamping, edit plans (warped/unwarped), chunking, formatting, note parsing, `midiRegions`, MIDI edit plans and preview notes |
+| `test/build.test.js` | `.amxd` header/length/NUL, JSON validity, `obj-N` ids, every patchline in range, codebox/v8ui wiring, themecolor chains and trigger order, presentation rects inside 640×169 with no overlaps, dial defaults, MIDI toggle shape/wiring (never banged), button row layout, both embedded scripts parse, `core.js` free of Max globals, view.js paints every mode (including MIDI previews) against a stubbed `mgraphics` |
 
 **What tests can't cover:** real LOM behavior and real Max rendering. Changes to `device.js`
 editing or LOM calls must be checked in Live on a throwaway set. Watch the Max Console: every
@@ -391,8 +441,8 @@ clip logs regions, silence, and `analysis Xms, edit Yms`.
 | `live_set` | `tempo`, `tracks` |
 | `live_set view` | `detail_clip` (observed) |
 | `live_set master_track mixer_device song_tempo` | `automation_state` |
-| Track | `has_audio_input`, `is_foldable`, `is_frozen`, `solo`, `arrangement_clips`, `duplicate_clip_to_arrangement(clip, beat)`, `delete_clip(clip)` |
-| Clip | `name`, `is_audio_clip`, `file_path`, `warping`, `looping`, `loop_start`, `loop_end`, `start_marker`, `end_marker`, `start_time`, `end_time`, `sample_rate`, `sample_length`, `warp_markers` |
+| Track | `has_audio_input`, `has_midi_input`, `is_foldable`, `is_frozen`, `solo`, `arrangement_clips`, `duplicate_clip_to_arrangement(clip, beat)`, `delete_clip(clip)` |
+| Clip | `name`, `is_audio_clip`, `file_path`, `warping`, `looping`, `loop_start`, `loop_end`, `start_marker`, `end_marker`, `start_time`, `end_time`, `sample_rate`, `sample_length`, `warp_markers`, `get_all_notes_extended()` (MIDI) |
 
 Object ids are passed to `call()` as two atoms (`"id", n`). Ids are runtime-only; never persist them.
 
@@ -407,6 +457,8 @@ Object ids are passed to `call()` as two atoms (`"id", n`). Ids are runtime-only
 | WAV/AIFF only | MP3/FLAC skipped | Parse via Node for Max, or ask users to consolidate |
 | Tempo automation + unwarped | Skipped | Integrate the tempo automation envelope |
 | Take lanes ignored | Comp lanes not processed | Iterate `take_lanes` |
+| MIDI: CC / pedal automation ignored | A sustain pedal held across a gap is still cut | Raise Post or Min Silence; or read clip envelopes |
+| MIDI: looped clips skipped, tempo read once per job | Looped MIDI clips are untouched | Plan regions per loop iteration |
 | Edit speed bound by Live redraw | Large sets take time | Batch per track; nothing else to gain from threading (LOM is main-thread only) |
 | Analysis in JS main thread | Long files briefly occupy the UI thread | Move analysis to `node.script` + worker threads |
 | `buffer~` completion bang has no id | Mitigated by single-read engine | n/a |

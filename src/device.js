@@ -13,7 +13,7 @@ const LENGTH_TOLERANCE_BEATS = 0.01;
 const AUDIO_FILE = /\.(wav|wave|aif|aiff)$/i;
 const ENVELOPE_POINTS = 380;
 const ENVELOPE_FLOOR_DB = -120;
-const EMPTY_HINT = "Select an audio clip to preview";
+const EMPTY_HINT = "Select a clip to preview";
 
 const settings = {
   thresholdDb: -64,
@@ -22,6 +22,7 @@ const settings = {
   preMs: 40,
   postMs: 100,
   scope: 0,
+  midi: 0,
 };
 
 let buf = null;
@@ -40,7 +41,17 @@ function init() {
   buf = new Buffer(name);
   detailApi = new LiveAPI(onDetailClip, "live_set view");
   detailApi.property = "detail_clip";
+  midi(savedMidiToggle());
   setStatus("Ready");
+}
+
+function savedMidiToggle() {
+  try {
+    return Number(this.patcher.getnamed("MIDI").getvalueof()) === 1 ? 1 : 0;
+  } catch (error) {
+    post("The Stripper: could not read MIDI toggle, assuming off (" + error.message + ")\n");
+    return 0;
+  }
 }
 
 function threshold(value) {
@@ -71,6 +82,11 @@ function postpad(value) {
 
 function scope(value) {
   settings.scope = value;
+}
+
+function midi(value) {
+  settings.midi = value;
+  outlet(OUT_VIEW, "midienabled", value);
 }
 
 function analyze() {
@@ -171,9 +187,13 @@ function isTempoAutomated() {
   return tempo.get("automation_state")[0] != 0;
 }
 
+function acceptsClips(track) {
+  return track.get("has_audio_input")[0] == 1 || (settings.midi == 1 && track.get("has_midi_input")[0] == 1);
+}
+
 function isEligibleTrack(track) {
   return (
-    track.get("has_audio_input")[0] == 1 &&
+    acceptsClips(track) &&
     track.get("is_foldable")[0] == 0 &&
     track.get("is_frozen")[0] == 0 &&
     (settings.scope !== 1 || track.get("solo")[0] == 1)
@@ -205,6 +225,7 @@ function processNext() {
   sendJobProgress(clip.name, 0);
   const reason = skipReason(clip);
   if (reason) return skipClip(item, reason);
+  if (clip.midi) return processMidiClip(item, clip);
   beginAnalysis(item, clip);
 }
 
@@ -219,16 +240,11 @@ function skipClip(item, reason) {
 function readClip(clipId, tempo) {
   const api = new LiveAPI("id " + clipId);
   const clip = { id: clipId, name: String(api.get("name")[0]), audio: api.get("is_audio_clip")[0] == 1 };
-  if (!clip.audio) return clip;
+  clip.midi = !clip.audio;
+  if (clip.midi) return readMidiClip(api, clip, tempo);
   clip.path = String(api.get("file_path")[0]).replace(/\\/g, "/");
   clip.warping = api.get("warping")[0] == 1;
-  clip.looping = api.get("looping")[0] == 1;
-  clip.loopStart = api.get("loop_start")[0];
-  clip.loopEnd = api.get("loop_end")[0];
-  clip.startMarker = api.get("start_marker")[0];
-  clip.endMarker = api.get("end_marker")[0];
-  clip.startTime = api.get("start_time")[0];
-  clip.endTime = api.get("end_time")[0];
+  readClipBounds(api, clip);
   clip.sampleRate = api.get("sample_rate")[0];
   clip.sampleLength = api.get("sample_length")[0];
   clip.tempo = tempo;
@@ -236,12 +252,37 @@ function readClip(clipId, tempo) {
   return clip;
 }
 
+function readClipBounds(api, clip) {
+  clip.looping = api.get("looping")[0] == 1;
+  clip.loopStart = api.get("loop_start")[0];
+  clip.loopEnd = api.get("loop_end")[0];
+  clip.startMarker = api.get("start_marker")[0];
+  clip.endMarker = api.get("end_marker")[0];
+  clip.startTime = api.get("start_time")[0];
+  clip.endTime = api.get("end_time")[0];
+}
+
+function readMidiClip(api, clip, tempo) {
+  readClipBounds(api, clip);
+  clip.tempo = tempo;
+  clip.notes = parseNotes(api.call("get_all_notes_extended"));
+  return clip;
+}
+
 function skipReason(clip, forPreview = false) {
+  if (clip.midi) return midiSkipReason(clip, forPreview);
   if (!clip.audio) return "not an audio clip";
   if (clip.looping && !forPreview) return "looped clip";
   if (!AUDIO_FILE.test(clip.path)) return "unsupported file type";
   if (!clip.warping && !forPreview && job.tempoAutomated) return "unwarped clip under tempo automation";
   if (clip.warping && clip.warpMarkers.length < 2) return "fewer than 2 warp markers";
+  return null;
+}
+
+function midiSkipReason(clip, forPreview) {
+  if (forPreview) return null;
+  if (settings.midi != 1) return "MIDI disabled";
+  if (clip.looping) return "looped clip";
   return null;
 }
 
@@ -385,16 +426,29 @@ function finishClipAnalysis(item, clip, levels, info, analysisMs) {
   if (isNoOp(regions, durationSec)) return skipClip(item, "nothing to strip");
 
   const fileRegions = regions.map((r) => ({ start: r.start + range.startSec, end: r.end + range.startSec }));
+  finishClip(item, clip, () => planClipEdits(clip, fileRegions), regions.length, silenceSeconds(regions, durationSec), analysisMs);
+}
+
+function finishClip(item, clip, planEdits, regionCount, silenceSec, analysisMs) {
   const editStartedAt = Date.now();
   if (!job.dryRun) {
     try {
-      stripClip(item.trackId, clip, planClipEdits(clip, fileRegions));
+      stripClip(item.trackId, clip, planEdits());
     } catch (error) {
       return skipClip(item, "edit failed: " + error.message);
     }
   }
-  recordClip(clip, regions.length, silenceSeconds(regions, durationSec), `analysis ${analysisMs}ms, edit ${Date.now() - editStartedAt}ms`);
+  recordClip(clip, regionCount, silenceSec, `analysis ${analysisMs}ms, edit ${Date.now() - editStartedAt}ms`);
   defer(processNext);
+}
+
+function processMidiClip(item, clip) {
+  const startedAt = Date.now();
+  const { start, end } = midiRange(clip);
+  const regions = midiRegions(clip.notes, start, end, midiParams(clip.tempo));
+  if (isNoOp(shiftRegions(regions, -start), end - start)) return skipClip(item, "nothing to strip");
+  const silenceSec = beatsToSeconds(silenceSeconds(regions, end - start), clip.tempo);
+  finishClip(item, clip, () => planMidiEdits(clip, regions), regions.length, silenceSec, Date.now() - startedAt);
 }
 
 function regionParams() {
@@ -405,6 +459,22 @@ function regionParams() {
     preSec: settings.preMs / 1000,
     postSec: settings.postMs / 1000,
   };
+}
+
+function midiRange(clip) {
+  return { start: clip.loopStart, end: clip.loopEnd };
+}
+
+function midiParams(tempo) {
+  return {
+    minSilenceBeats: msToBeats(settings.minSilenceMs, tempo),
+    preBeats: msToBeats(settings.preMs, tempo),
+    postBeats: msToBeats(settings.postMs, tempo),
+  };
+}
+
+function beatsToSeconds(beats, tempo) {
+  return (beats * 60) / tempo;
 }
 
 function recordClip(clip, regionCount, silenceSec, timing) {
@@ -446,6 +516,7 @@ function showPreview(clipId) {
   }
   const reason = skipReason(clip, true);
   if (reason) return sendEmpty(reason === "not an audio clip" ? EMPTY_HINT : "Can't preview: " + reason);
+  if (clip.midi) return showMidiPreview(clip);
 
   const isCurrent = () => previewClipId === clipId && !job;
   outlet(OUT_VIEW, "loading", 0, clip.name);
@@ -457,9 +528,20 @@ function showPreview(clipId) {
   });
 }
 
+function showMidiPreview(clip) {
+  clip.tempo = new LiveAPI("live_set").get("tempo")[0];
+  const { start, end } = midiRange(clip);
+  const notes = midiPreviewNotes(clip.notes, start, end);
+  if (notes.length === 0) return sendEmpty("No notes in clip");
+  preview = { kind: "midi", clipId: clip.id, notes: clip.notes, rangeStart: start, rangeEnd: end, tempo: clip.tempo };
+  outlet(OUT_VIEW, "clip", beatsToSeconds(end - start, clip.tempo), clip.name);
+  outlet(OUT_VIEW, "midinotes", ...notes);
+  sendRegions();
+}
+
 function onPreviewLoaded(clip, levels, info) {
   if (isAllZero(levels)) return sendEmpty("Could not read audio");
-  preview = { clipId: clip.id, levels, windowSec: info.windowSec, durationSec: info.durationSec };
+  preview = { kind: "audio", clipId: clip.id, levels, windowSec: info.windowSec, durationSec: info.durationSec };
   const envelope = downsampleMax(levels, ENVELOPE_POINTS).map((db) => Math.max(db, ENVELOPE_FLOOR_DB));
   outlet(OUT_VIEW, "clip", info.durationSec, clip.name);
   outlet(OUT_VIEW, "envelope", ...envelope);
@@ -468,6 +550,7 @@ function onPreviewLoaded(clip, levels, info) {
 
 function sendRegions() {
   if (!preview) return;
+  if (preview.kind === "midi") return sendMidiRegions();
   const regions = detectRegions(preview.levels, preview.windowSec, preview.durationSec, regionParams());
   outlet(
     OUT_VIEW,
@@ -475,6 +558,19 @@ function sendRegions() {
     regions.length,
     silenceSeconds(regions, preview.durationSec),
     ...normalizeRegions(regions, preview.durationSec)
+  );
+}
+
+function sendMidiRegions() {
+  const { notes, rangeStart, rangeEnd, tempo } = preview;
+  const length = rangeEnd - rangeStart;
+  const regions = midiRegions(notes, rangeStart, rangeEnd, midiParams(tempo));
+  outlet(
+    OUT_VIEW,
+    "regions",
+    regions.length,
+    beatsToSeconds(silenceSeconds(regions, length), tempo),
+    ...normalizeRegions(shiftRegions(regions, -rangeStart), length)
   );
 }
 
@@ -511,7 +607,7 @@ function trackContext(trackId) {
 
 function shapeScratch(scratch, clip, item) {
   setLoopSpan(scratch, clip, item.loopStart, item.loopEnd);
-  if (clip.warping) setMarkerSpan(scratch, clip, item.loopStart, item.loopEnd);
+  if (usesBeatMarkers(clip)) setMarkerSpan(scratch, clip, item.loopStart, item.loopEnd);
   const actual = scratch.get("end_time")[0] - scratch.get("start_time")[0];
   if (Math.abs(actual - item.lengthBeats) > LENGTH_TOLERANCE_BEATS) {
     throw new Error(
@@ -520,6 +616,10 @@ function shapeScratch(scratch, clip, item) {
         `markers ${scratch.get("start_marker")[0]}..${scratch.get("end_marker")[0]})`
     );
   }
+}
+
+function usesBeatMarkers(clip) {
+  return clip.midi || clip.warping;
 }
 
 function setSpan(api, startProp, endProp, start, end, ceiling) {
@@ -541,7 +641,7 @@ function restoreClip(ctx, trackId, scratch, scratchId, clip, created, cause) {
   try {
     created.forEach((id) => deleteClip(ctx, id));
     setLoopSpan(scratch, clip, clip.loopStart, clip.loopEnd);
-    if (clip.warping) setMarkerSpan(scratch, clip, clip.startMarker, clip.endMarker);
+    if (usesBeatMarkers(clip)) setMarkerSpan(scratch, clip, clip.startMarker, clip.endMarker);
     duplicateClip(ctx, scratchId, clip.startTime);
     deleteClip(ctx, scratchId);
   } catch (restoreError) {
