@@ -3,6 +3,8 @@
   "version": "1.0.0",
   "description": "Max for Live device that strips silence from arrangement audio clips by splitting them",
   "private": true,
+  "license": "MIT",
+  "author": "Alin Stoia",
   "scripts": {
     "test": "node --test",
     "build": "node tools/build.js"
