@@ -64,8 +64,8 @@ begin
   Result := FindFirst(FileName, Rec);
   if Result then
   begin
-    WriteTime.Low := Rec.LastWriteTimeLow;
-    WriteTime.High := Rec.LastWriteTimeHigh;
+    WriteTime.Low := Rec.LastWriteTime.dwLowDateTime;
+    WriteTime.High := Rec.LastWriteTime.dwHighDateTime;
     FindClose(Rec);
   end;
 end;
