@@ -1,62 +1,124 @@
 # TheStripper-VST
 The Stripper is a Max For Live device that does exactly what the name says. It strips.. Silence in wav clips. Because Ableton doesn't bother to introduce that feature after 13 major versions...
 
-## What it does
+---
 
-An audio effect device for Ableton Live 12 (Max 9) that strips silence from **arrangement audio clips by splitting them**. Sound regions stay exactly where they are in time; silent parts become empty space. Nothing moves. Audio passes through the device untouched.
+**One click, and every audio clip in your arrangement is split at its silent parts.** The sound stays exactly where it was in time. The silence becomes empty space. Nothing moves, nothing drifts out of sync.
+
+Think *Strip Silence* from Pro Tools or Logic, inside Ableton Live.
+
+> **Note on the name:** despite "VST" in the repo name, this is a **Max for Live device** (`.amxd`). A real VST/AU plugin can only hear audio as it plays. It can't touch your clips. Max for Live can.
+
+## Requirements
+
+- **Ableton Live 12** with **Max for Live**: Live 12 Suite includes it, Live 12 Standard needs the Max for Live add-on.
+- Windows or macOS.
+- Audio clips in **WAV or AIFF**. Live records in these formats by default.
 
 ## Install
 
-```
-npm run build
-```
+1. Download `StripSilence.amxd` from the [Releases](https://github.com/Alin58236/TheStripper-VST/releases) page, or [build it yourself](#building-from-source).
+2. Drag it onto your **Master** track. It works on any track, but Master is the natural spot.
+3. Optional: drop it into your User Library (`Documents/Ableton/User Library/Presets/Audio Effects/Max Audio Effect`) so it shows up in Live's browser.
 
-Drag `dist/StripSilence.amxd` onto the Master track (or any track). Requires Live 12 with Max for Live; the build reads Live's stock `Max Audio Effect.amxd` template (override the path with `STRIPSILENCE_TEMPLATE`).
+The device passes audio through untouched. You can leave it on the Master permanently.
 
-## Display
+## Quick start
 
-The left side of the device is a custom display:
+1. **Save your set.** Seriously. See [Undo](#undo-and-safety).
+2. **Click an audio clip** in the Arrangement. The display shows its waveform, the threshold line, and what will be kept (bright) versus removed (dimmed).
+3. **Tune by eye:** drag on the waveform to move the threshold, and turn the dials until the bright regions cover everything you want to keep.
+4. Click **Analyze** for a dry run. It reports how many regions and how much silence it would remove across all tracks, and changes nothing.
+5. Click **Strip Silence**. Watch the progress bar, then read the results.
 
-- **Preview** of the clip selected in the Arrangement or Detail view: its level envelope, the detected sound regions (full brightness) versus silence (dimmed), and a header with the clip name, region count and how much silence would go.
-- **Drag on the waveform** to set the threshold. The red line follows the pointer (0.5 dB steps) and the Threshold dial follows it. Changing any dial updates the detected regions live, using the audio already loaded for the preview.
-- **Progress** while Analyze or Strip Silence runs (clip counter, clip name, bar).
-- **Results** when a job finishes (clips, regions, silence found or removed, skipped, time). After a strip the previewed clip no longer exists; select a clip to get a preview again.
-- The footer shows status and errors. Colors follow the Live theme.
+## The display
 
-Looped clips are previewed too, but jobs still skip them.
+| What you see | Meaning |
+|---|---|
+| Bright bars | Audio that will be **kept** |
+| Dimmed bars on grey | Silence that will be **removed** |
+| Red horizontal line | The threshold. Drag anywhere on the waveform to move it |
+| Header (top right) | Region count and how much silence would go, e.g. `12 regions · 48s silence (37%)` |
+| Progress bar | Shown while Analyze or Strip Silence runs |
+| Results screen | Clips processed, regions created, silence removed, clips skipped, time taken |
+| Footer | Status messages and errors |
 
-## Usage
+The preview always shows **the last audio clip you clicked**. Clicking the device itself doesn't clear it, so you can tweak dials and watch the result update live. Colors follow your Live theme.
 
-1. **Save your set.** Editing is not grouped for undo; undoing may take several Ctrl+Z steps.
-2. Set the parameters.
-3. Press **Analyze** for a dry run (reports regions and silence found, edits nothing).
-4. Press **Strip Silence** to split the clips. The display shows progress and then the results, with a summary in the footer; per-clip details go to the Max window.
+## Controls
 
-Whole clips are never deleted: a clip that is entirely below the threshold is skipped as a likely bad threshold or failed read.
-
-## Parameters
-
-| Parameter | Range | Default | Meaning |
+| Control | Default | What it does | Tuning tip |
 |---|---|---|---|
-| Threshold | -90..0 dB | -64 | RMS level (10 ms windows, max over channels) above which audio counts as sound |
-| Min Silence | 20..5000 ms | 150 | Silent gaps shorter than this are kept (sound regions merged) |
-| Min Sound | 0..2000 ms | 200 | Sound regions shorter than this are dropped |
-| Pre | 0..500 ms | 40 | Padding kept before each region |
-| Post | 0..2000 ms | 100 | Padding kept after each region |
-| Scope | All Audio Tracks / Soloed Tracks | All | Which tracks are processed |
+| **Threshold** | -64 dB | Anything louder than this counts as sound | Set it just above the noise floor (hiss, room tone, headphone bleed). Too high cuts quiet words and tails |
+| **Min Silence** | 150 ms | Gaps shorter than this are **not** cut | Raise it if phrases get chopped at every breath or between words |
+| **Min Sound** | 200 ms | Sounds shorter than this are treated as silence | Raise it to get rid of clicks, bumps and short noises. Lower it if short hits disappear |
+| **Pre** | 40 ms | Extra audio kept **before** each region | Protects attacks and soft consonants ("s", "f", breaths before a phrase) |
+| **Post** | 100 ms | Extra audio kept **after** each region | Protects decays, reverb tails and ringing notes. Raise it for pads and vocals with long tails |
+| **Scope** | All Audio Tracks | Which tracks to process | Pick **Soloed Tracks** to process only the tracks you've soloed |
+| **Analyze** | | Dry run: report only, no edits | |
+| **Strip Silence** | | Split the clips | |
 
-## Limitations (v1)
+**Starting points:** vocals and dialogue usually do well at -55 to -65 dB with Pre 30–50 ms. Drums and percussion like a higher threshold (-40 to -50 dB) with a short Post. Tracks recorded with lots of room noise need the threshold raised until the dimmed areas look clean.
 
-- Looped arrangement clips, non-WAV/AIFF files, and unwarped clips under tempo automation are skipped.
-- Files with more than 2 channels are summed down to 2 for analysis.
-- Undo may take several Ctrl+Z steps. Save before stripping.
-- The threshold measures the raw file, before clip gain.
+## Undo and safety
 
-## Development
+- **Save before stripping.** The Live API gives devices no way to group edits into one undo step, so undoing a strip can take many Ctrl+Z / Cmd+Z presses. Reverting to your saved set is the fastest way back.
+- **Clips are never deleted outright.** If a whole clip falls below the threshold, it's skipped, not removed. That usually means the threshold is wrong or the file couldn't be read.
+- **If an edit fails halfway**, the device puts the original clip back automatically and reports the error.
+- **Your audio files are never modified.** The device only changes which part of the file each clip plays.
 
+## What gets skipped
+
+Some clips are skipped on purpose. They're counted in the results, and the reason is logged in the Max Console:
+
+| Skipped clip | Why | Workaround |
+|---|---|---|
+| Looped arrangement clips | Splitting a loop is ambiguous | Turn off Loop in the clip view, or consolidate (Ctrl/Cmd+J) first |
+| MP3, FLAC, OGG and other non-WAV/AIFF files | Max can only read WAV and AIFF here | Consolidate the clip (Ctrl/Cmd+J), which renders a WAV |
+| Unwarped clips while the song tempo is automated | Beat positions can't be computed reliably | Turn on Warp for the clip, or remove the tempo automation |
+| "Nothing to strip" | The clip has no silence by your current settings | Lower Min Silence or raise Threshold |
+
+**Frozen tracks, group tracks and MIDI tracks** are ignored entirely, so they don't appear in the skipped count. Unfreeze a track to include it. Only clips in the **Arrangement** are processed, on the main lane, not take lanes. Session View clips can be previewed but are not edited.
+
+## Troubleshooting
+
+**Where's the log?** Click the device's **edit** button (pencil icon in the title bar), then choose **Window → Max Console**. Every clip gets a line with its region count, silence removed and timing, and every skip or error comes with its reason.
+
+| Problem | Try |
+|---|---|
+| Preview says "Select an audio clip to preview" | Click an audio clip in the Arrangement. MIDI clips can't be previewed |
+| Preview says "Can't preview: unsupported file type" | The clip is MP3/FLAC/etc. Consolidate it first |
+| Too much gets cut, words get clipped | Lower the Threshold, raise Pre and Post |
+| Not enough gets cut, lots of tiny regions | Raise the Threshold, raise Min Silence and Min Sound |
+| It's slow on a big session | That's Live redrawing the arrangement after every edit. Use **Soloed Tracks** to work in batches |
+| Something failed | Copy the Max Console output and [open an issue](https://github.com/Alin58236/TheStripper-VST/issues) |
+
+## How it works (short version)
+
+For each audio clip, the device reads the audio file in chunks and measures the loudness every 10 ms. Using your settings, it works out which stretches are sound. Then it uses the Live API to rebuild the clip as several clips, one per sound region, each placed at exactly its original position. Warped and unwarped clips are both supported, including complex warp markers.
+
+## Building from source
+
+You need [Node.js](https://nodejs.org) 18+ and Live 12 installed (the build uses Live's stock device template).
+
+```bash
+npm test        # run the test suite
+npm run build   # writes dist/StripSilence.amxd
 ```
-npm test      # unit tests for src/core.js and the build output
-npm run build # writes dist/StripSilence.amxd
-```
 
-`src/core.js` is pure logic (no Max APIs); `src/device.js` is the Max/Live glue (engine, preview, jobs); `src/view.js` is the `v8ui` display (pure view, no LiveAPI). `tools/build.js` bundles core + device into a `v8.codebox`, core + view into the `v8ui`, and generates the patcher. See `docs/PLAN-UI.md` for the display spec.
+If Live is installed somewhere non-standard, point the build at the template:
+`STRIPSILENCE_TEMPLATE="/path/to/Max Audio Effect.amxd" npm run build`
+
+Project layout:
+
+| Path | Contents |
+|---|---|
+| `src/core.js` | Pure logic: level detection, region finding, warp math. No Max APIs, fully unit tested |
+| `src/device.js` | Max/Live glue: reads clips, runs analysis, edits the arrangement |
+| `src/view.js` | The custom display (`v8ui`) |
+| `tools/build.js` | Bundles the code and generates the `.amxd` |
+| `docs/` | [Technical documentation](docs/TECHNICAL.md) and design specs |
+
+## License
+
+MIT © 2026 Alin Stoia. See [LICENSE](LICENSE).
