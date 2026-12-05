@@ -501,7 +501,7 @@ usable file, the fallback is `Documents\Ableton\User Library` (Windows) or
 |---|---|---|
 | Config location | `%APPDATA%\Ableton\Live <ver>\Preferences\Library.cfg` | `~/Library/Preferences/Ableton/Live <ver>/Library.cfg` |
 | Sources | `installer/windows/TheStripper.iss` | `installer/macos/` |
-| Packaging | Inno Setup 6, per-user (`PrivilegesRequired=lowest`), `TheStripper-Setup-<ver>.exe` | `osacompile` installer app inside a DMG, `TheStripper-<ver>.dmg` |
+| Packaging | Inno Setup 6, per-user (`PrivilegesRequired=lowest`), `TheStripper-<ver>-Windows-Setup.exe` | `osacompile` installer app inside a DMG, `TheStripper-<ver>-macOS.dmg` |
 | Folder choice | Directory page with Browse (`DefaultDirName={code:DetectDeviceDir}`) | Dialog with Install / Choose Folder... / Cancel |
 | Uninstall | `unins000.exe` in the install folder (Apps & features) | Delete the `.amxd` |
 
@@ -521,15 +521,22 @@ re-signed ad hoc). `detect-user-library.sh [prefs-root]` is POSIX sh using only 
 **Release workflow** (`.github/workflows/release.yml`), triggered by pushing a tag `v*`:
 
 1. `build` (ubuntu): tag must equal `v` + `package.json` version (a suffix such as `-rc1` is allowed,
-   the part before the first `-` must match), `npm test`, `npm run build`, upload the `.amxd`.
+   the part before the first `-` must match), `npm test`, `npm run build`, upload the `.amxd` and the release notes (`.github/release-notes.md` with
+   `{{VERSION}}` filled in).
 2. `windows`: compile the installer on GitHub's runner (Inno Setup is normally preinstalled there; if
    not, the job installs it with the runner's built-in Chocolatey), then smoke test:
    silent install to a temp folder, check the file, silent uninstall, check it is gone; repeat with the
    default folder (the runner has no Live, so this exercises the Documents fallback).
 3. `macos`: run `test/installer.test.js`, build the app and DMG, mount it and check its contents.
-4. `release`: `gh release create <tag> --draft --generate-notes` with `TheStripper-<ver>-device.zip` (the
-   `.amxd`, zipped because GitHub turns spaces in asset names into dots), the `.exe` and the `.dmg`
-   (`--prerelease` for tags containing `-`). It is a draft: review and publish it by hand.
+4. `release`: `gh release create <tag> --draft --generate-notes --notes <filled template>` (the template,
+   with download buttons and a "Which file do I need?" table, is prepended to GitHub's changelog) with
+   `TheStripper-<ver>-Windows-Setup.exe`, `TheStripper-<ver>-macOS.dmg` and
+   `TheStripper-<ver>-Device-Only.zip` (the `.amxd`, zipped because GitHub turns spaces in asset names into
+   dots). `--prerelease` for tags containing `-`. It is a draft: review and publish it by hand.
+
+The download buttons are SVGs in `docs/assets/`. The release notes load them from `main` on
+`raw.githubusercontent.com`, so they must exist on `main` before tagging. `test/release.test.js` keeps the
+asset names in the Inno script, the workflow and the template in sync.
 
 End users need none of these tools: the `.exe` and `.dmg` are self-contained. To compile the Windows
 installer locally instead of in CI, install Inno Setup 6 once (`winget install JRSoftware.InnoSetup`),

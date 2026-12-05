@@ -17,12 +17,18 @@ Think *Strip Silence* from Pro Tools or Logic, inside Ableton Live.
 
 ## Install
 
-Download an installer from the [Releases](https://github.com/Alin58236/TheStripper-VST/releases) page:
+<p>
+  <a href="https://github.com/Alin58236/TheStripper-VST/releases/latest"><img src="docs/assets/download-windows.svg" alt="Download for Windows" width="300" height="64"></a>
+  &nbsp;
+  <a href="https://github.com/Alin58236/TheStripper-VST/releases/latest"><img src="docs/assets/download-macos.svg" alt="Download for macOS" width="300" height="64"></a>
+</p>
+
+Both buttons open the latest release. Pick the file for your computer:
 
 | Platform | Download | What it does |
 |---|---|---|
-| Windows | `TheStripper-Setup-x.y.z.exe` | Installs into your Ableton User Library (found from Live's settings) or any folder you pick. No admin rights needed. Uninstall from Apps & features |
-| macOS | `TheStripper-x.y.z.dmg` | Open it and run **Install The Stripper**. Same default, or **Choose Folder...** for another location |
+| Windows | `TheStripper-x.y.z-Windows-Setup.exe` | Installs into your Ableton User Library (found from Live's settings) or any folder you pick. No admin rights needed. Uninstall from Apps & features |
+| macOS | `TheStripper-x.y.z-macOS.dmg` | Open it and run **Install The Stripper**. Same default, or **Choose Folder...** for another location |
 
 Then restart Live (or refresh the browser) and find the device under **Audio Effects > Max Audio Effect**. Drag it onto your **Master** track. It works on any track, but Master is the natural spot.
 
@@ -33,7 +39,7 @@ Then restart Live (or refresh the browser) and find the device under **Audio Eff
 
 If the User Library path contains non-ASCII characters the Windows installer can't detect it and offers `Documents\Ableton\User Library` instead. Use **Browse** to pick the right folder.
 
-**Manual install:** download `TheStripper-x.y.z-device.zip` from the same page, unzip it to get `The Stripper.amxd` (or [build it yourself](#building-from-source)) and drag it onto a track, or copy it into `Documents/Ableton/User Library/Presets/Audio Effects/Max Audio Effect`.
+**Manual install:** download `TheStripper-x.y.z-Device-Only.zip` from the same page, unzip it to get `The Stripper.amxd` (or [build it yourself](#building-from-source)) and drag it onto a track, or copy it into `Documents/Ableton/User Library/Presets/Audio Effects/Max Audio Effect`.
 
 The device passes audio through untouched. You can leave it on the Master permanently.
 
