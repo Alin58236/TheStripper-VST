@@ -1,9 +1,9 @@
 # The Stripper
-The Stripper is a Max For Live device that does exactly what the name says. It strips.. Silence in wav clips. Because Ableton doesn't bother to introduce that feature after 13 major versions...
+The Stripper is a Max For Live device that does exactly what the name says. It strips.. Silence in wav clips, and gaps in MIDI clips. Because Ableton doesn't bother to introduce that feature after 13 major versions...
 
 ---
 
-**One click, and every audio clip in your arrangement is split at its silent parts.** The sound stays exactly where it was in time. The silence becomes empty space. Nothing moves, nothing drifts out of sync.
+**One click, and every audio clip in your arrangement is split at its silent parts.** Switch on **MIDI** and MIDI clips are split at the gaps between their notes too. The sound stays exactly where it was in time. The silence becomes empty space. Nothing moves, nothing drifts out of sync.
 
 Think *Strip Silence* from Pro Tools or Logic, inside Ableton Live.
 
@@ -26,7 +26,7 @@ The device passes audio through untouched. You can leave it on the Master perman
 ## Quick start
 
 1. **Save your set.** Seriously. See [Undo](#undo-and-safety).
-2. **Click an audio clip** in the Arrangement. The display shows its waveform, the threshold line, and what will be kept (bright) versus removed (dimmed).
+2. **Click a clip** in the Arrangement. The display shows its waveform (or its notes, for a MIDI clip), the threshold line (audio only), and what will be kept (bright) versus removed (dimmed).
 3. **Tune by eye:** drag on the waveform to move the threshold, and turn the dials until the bright regions cover everything you want to keep.
 4. Click **Analyze** for a dry run. It reports how many regions and how much silence it would remove across all tracks, and changes nothing.
 5. Click **Strip Silence**. Watch the progress bar, then read the results.
@@ -35,28 +35,40 @@ The device passes audio through untouched. You can leave it on the Master perman
 
 | What you see | Meaning |
 |---|---|
-| Bright bars | Audio that will be **kept** |
+| Bright bars | Audio that will be **kept**. For MIDI clips, thin bars are the notes (higher pitch = higher on screen) |
 | Dimmed bars on grey | Silence that will be **removed** |
-| Red horizontal line | The threshold. Drag anywhere on the waveform to move it |
-| Header (top right) | Region count and how much silence would go, e.g. `12 regions · 48s silence (37%)` |
+| Red horizontal line | The threshold (audio clips only). Drag anywhere on the waveform to move it |
+| Header (top right) | Region count and how much silence would go, e.g. `12 regions · 48s silence (37%)`. A MIDI clip previewed while the MIDI toggle is off adds `· MIDI off`: Strip Silence won't touch it |
 | Progress bar | Shown while Analyze or Strip Silence runs |
 | Results screen | Clips processed, regions created, silence removed, clips skipped, time taken |
 | Footer | Status messages and errors |
 
-The preview always shows **the last audio clip you clicked**. Clicking the device itself doesn't clear it, so you can tweak dials and watch the result update live. Colors follow your Live theme.
+The preview always shows **the last clip you clicked**. Clicking the device itself doesn't clear it, so you can tweak dials and watch the result update live. Colors follow your Live theme.
 
 ## Controls
 
 | Control | Default | What it does | Tuning tip |
 |---|---|---|---|
 | **Threshold** | -64 dB | Anything louder than this counts as sound | Set it just above the noise floor (hiss, room tone, headphone bleed). Too high cuts quiet words and tails |
-| **Min Silence** | 150 ms | Gaps shorter than this are **not** cut | Raise it if phrases get chopped at every breath or between words |
+| **Min Silence** | 150 ms | Gaps shorter than this are **not** cut. Also applies to MIDI | Raise it if phrases get chopped at every breath or between words |
 | **Min Sound** | 200 ms | Sounds shorter than this are treated as silence | Raise it to get rid of clicks, bumps and short noises. Lower it if short hits disappear |
-| **Pre** | 40 ms | Extra audio kept **before** each region | Protects attacks and soft consonants ("s", "f", breaths before a phrase) |
-| **Post** | 100 ms | Extra audio kept **after** each region | Protects decays, reverb tails and ringing notes. Raise it for pads and vocals with long tails |
+| **Pre** | 40 ms | Extra audio kept **before** each region. Also applies to MIDI | Protects attacks and soft consonants ("s", "f", breaths before a phrase) |
+| **Post** | 100 ms | Extra audio kept **after** each region. Also applies to MIDI | Protects decays, reverb tails and ringing notes. Raise it for pads and vocals with long tails |
 | **Scope** | All Audio Tracks | Which tracks to process | Pick **Soloed Tracks** to process only the tracks you've soloed |
+| **MIDI** | Off | Also process MIDI clips on MIDI tracks | See [MIDI clips](#midi-clips) |
 | **Analyze** | | Dry run: report only, no edits | |
 | **Strip Silence** | | Split the clips | |
+
+### MIDI clips
+
+Turn **MIDI** on and Analyze / Strip Silence also handle arrangement MIDI clips. "Silence" in a MIDI clip is time with **no note sounding**. Each clip is split at those gaps and every piece stays at its original position, just like audio.
+
+- **Min Silence, Pre and Post apply.** They are in milliseconds and converted to beats at the current song tempo.
+- **Threshold and Min Sound don't apply.** Dropping a short region would hide notes.
+- **Muted notes count as sound**, so splitting never hides a note.
+- A MIDI clip with no notes is skipped, never deleted. Looped MIDI clips are skipped, like looped audio.
+- **Sustain pedal and other CC automation inside the clip are not considered.** If a pedal is held across a gap, the gap is still cut. Raise **Post** or **Min Silence** to keep those notes together.
+- Leave the toggle off and MIDI tracks are ignored, exactly as before.
 
 **Starting points:** vocals and dialogue usually do well at -55 to -65 dB with Pre 30–50 ms. Drums and percussion like a higher threshold (-40 to -50 dB) with a short Post. Tracks recorded with lots of room noise need the threshold raised until the dimmed areas look clean.
 
@@ -78,7 +90,7 @@ Some clips are skipped on purpose. They're counted in the results, and the reaso
 | Unwarped clips while the song tempo is automated | Beat positions can't be computed reliably | Turn on Warp for the clip, or remove the tempo automation |
 | "Nothing to strip" | The clip has no silence by your current settings | Lower Min Silence or raise Threshold |
 
-**Frozen tracks, group tracks and MIDI tracks** are ignored entirely, so they don't appear in the skipped count. Unfreeze a track to include it. Only clips in the **Arrangement** are processed, on the main lane, not take lanes. Session View clips can be previewed but are not edited.
+**Frozen tracks and group tracks** are ignored entirely, so they don't appear in the skipped count. **MIDI tracks** are ignored unless the **MIDI** toggle is on. Unfreeze a track to include it. Only clips in the **Arrangement** are processed, on the main lane, not take lanes. Session View clips can be previewed but are not edited.
 
 ## Troubleshooting
 
@@ -86,7 +98,8 @@ Some clips are skipped on purpose. They're counted in the results, and the reaso
 
 | Problem | Try |
 |---|---|
-| Preview says "Select an audio clip to preview" | Click an audio clip in the Arrangement. MIDI clips can't be previewed |
+| Preview says "Select a clip to preview" | Click an audio or MIDI clip in the Arrangement |
+| Preview says "No notes in clip" | The MIDI clip has no notes, so there is nothing to strip |
 | Preview says "Can't preview: unsupported file type" | The clip is MP3/FLAC/etc. Consolidate it first |
 | Too much gets cut, words get clipped | Lower the Threshold, raise Pre and Post |
 | Not enough gets cut, lots of tiny regions | Raise the Threshold, raise Min Silence and Min Sound |
@@ -95,7 +108,7 @@ Some clips are skipped on purpose. They're counted in the results, and the reaso
 
 ## How it works (short version)
 
-For each audio clip, the device reads the audio file in chunks and measures the loudness every 10 ms. Using your settings, it works out which stretches are sound. Then it uses the Live API to rebuild the clip as several clips, one per sound region, each placed at exactly its original position. Warped and unwarped clips are both supported, including complex warp markers.
+For each audio clip, the device reads the audio file in chunks and measures the loudness every 10 ms. Using your settings, it works out which stretches are sound. (For a MIDI clip it reads the notes instead, and the sound stretches are the spans covered by notes.) Then it uses the Live API to rebuild the clip as several clips, one per sound region, each placed at exactly its original position. Warped and unwarped clips are both supported, including complex warp markers.
 
 ## Building from source
 

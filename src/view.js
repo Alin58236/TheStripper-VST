@@ -11,6 +11,7 @@ const PAD = 4;
 const THRESHOLD_STEP_DB = 0.5;
 const OUTSIDE_ALPHA = 0.4;
 const SILENCE_ALPHA = 0.25;
+const NOTE_H = 2;
 const FONT = "Ableton Sans Medium Regular";
 
 const colors = {
@@ -27,11 +28,13 @@ const colors = {
 
 const view = {
   mode: "empty",
-  hint: "Select an audio clip to preview",
+  hint: "Select a clip to preview",
   statusText: "",
   clipName: "",
   durationSec: 0,
   envelope: [],
+  midiNotes: null,
+  midiEnabled: false,
   spans: [],
   hasRegions: false,
   regionCount: 0,
@@ -67,6 +70,7 @@ function clip(durationSec, ...words) {
   view.durationSec = durationSec;
   view.clipName = words.join(" ");
   view.envelope = [];
+  view.midiNotes = null;
   view.spans = [];
   view.hasRegions = false;
   view.regionCount = 0;
@@ -76,6 +80,18 @@ function clip(durationSec, ...words) {
 
 function envelope(...levels) {
   view.envelope = levels;
+  view.midiNotes = null;
+  mgraphics.redraw();
+}
+
+function midinotes(...flat) {
+  view.midiNotes = flat;
+  view.envelope = [];
+  mgraphics.redraw();
+}
+
+function midienabled(value) {
+  view.midiEnabled = value == 1;
   mgraphics.redraw();
 }
 
@@ -219,14 +235,23 @@ function drawPreview() {
   const nameWidth = w - 3 * PAD - textWidth(summary);
   drawText(view.clipName, PAD, 11, 9, "live_lcd_title", "left", nameWidth);
   drawSilenceSpans(plot);
+  if (isMidiPreview()) return drawNotes(plot);
   drawEnvelope(plot);
   drawThreshold(plot);
 }
 
+function isMidiPreview() {
+  return view.midiNotes !== null;
+}
+
 function previewSummary() {
-  if (!view.hasRegions) return "";
-  const percent = view.durationSec > 0 ? Math.round((view.silenceSec / view.durationSec) * 100) : 0;
-  return `${regionLabel(view.regionCount)} · ${formatDuration(view.silenceSec)} silence (${percent}%)`;
+  const parts = [];
+  if (view.hasRegions) {
+    const percent = view.durationSec > 0 ? Math.round((view.silenceSec / view.durationSec) * 100) : 0;
+    parts.push(`${regionLabel(view.regionCount)} · ${formatDuration(view.silenceSec)} silence (${percent}%)`);
+  }
+  if (isMidiPreview() && !view.midiEnabled) parts.push("MIDI off");
+  return parts.join(" · ");
 }
 
 function drawSilenceSpans(plot) {
@@ -245,6 +270,15 @@ function drawEnvelope(plot) {
     const barH = plot.h * dbToUnit(view.envelope[i]);
     const alpha = insideRegion((i + 0.5) / count) ? 1 : OUTSIDE_ALPHA;
     fillRect(plot.x + i * step, plot.y + plot.h - barH, Math.max(1, step), barH, "live_display_line_one", alpha);
+  }
+}
+
+function drawNotes(plot) {
+  for (let i = 0; i + 2 < view.midiNotes.length; i += 3) {
+    const [x0, x1, pitch] = view.midiNotes.slice(i, i + 3);
+    const alpha = insideRegion((x0 + x1) / 2) ? 1 : OUTSIDE_ALPHA;
+    const y = plot.y + (1 - pitch) * (plot.h - NOTE_H);
+    fillRect(plot.x + x0 * plot.w, y, Math.max(1, (x1 - x0) * plot.w), NOTE_H, "live_display_line_one", alpha);
   }
 }
 
@@ -306,13 +340,17 @@ function inPlot(x, y) {
   return x >= plot.x && x <= plot.x + plot.w && y >= plot.y && y <= plot.y + plot.h;
 }
 
+function canDragThreshold() {
+  return view.mode === "preview" && !isMidiPreview();
+}
+
 function onpointerdown(e) {
-  dragging = view.mode === "preview" && inPlot(e.clientX, e.clientY);
+  dragging = canDragThreshold() && inPlot(e.clientX, e.clientY);
   if (dragging) setThresholdFromPointer(e.clientY);
 }
 
 function onpointermove(e) {
-  if (dragging && view.mode === "preview" && (e.buttons & 1)) setThresholdFromPointer(e.clientY);
+  if (dragging && canDragThreshold() && (e.buttons & 1)) setThresholdFromPointer(e.clientY);
 }
 
 function onpointerup() {

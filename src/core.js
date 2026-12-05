@@ -138,6 +138,67 @@ function planClipEdits(clip, regionsFileSec) {
   });
 }
 
+function parseNotes(raw) {
+  let value = Array.isArray(raw) ? raw.join("") : raw;
+  if (typeof value === "string") value = JSON.parse(value);
+  if (!value || !Array.isArray(value.notes)) throw new Error("Unrecognized notes format");
+  return value.notes.map((n) => ({
+    start: n.start_time,
+    end: n.start_time + n.duration,
+    pitch: n.pitch,
+    mute: Boolean(n.mute),
+  }));
+}
+
+function msToBeats(ms, tempo) {
+  return (ms / 1000) * (tempo / 60);
+}
+
+function visibleNotes(notes, rangeStart, rangeEnd) {
+  return notes
+    .filter((n) => n.end > rangeStart && n.start < rangeEnd)
+    .map((n) => ({ ...n, start: Math.max(n.start, rangeStart), end: Math.min(n.end, rangeEnd) }))
+    .filter((n) => n.end > n.start);
+}
+
+function midiRegions(notes, rangeStart, rangeEnd, p) {
+  const intervals = visibleNotes(notes, rangeStart, rangeEnd).sort((a, b) => a.start - b.start);
+  const touching = (a, b) => b.start <= a.end + TOUCH_EPS_SEC;
+  const sounding = mergeSegments(intervals, touching);
+  const joined = mergeSegments(sounding, (a, b) => b.start - a.end < p.minSilenceBeats);
+  const padded = joined.map((s) => ({
+    start: Math.max(rangeStart, s.start - p.preBeats),
+    end: Math.min(rangeEnd, s.end + p.postBeats),
+  }));
+  return mergeSegments(padded, touching);
+}
+
+function shiftRegions(regions, offset) {
+  return regions.map((r) => ({ start: r.start + offset, end: r.end + offset }));
+}
+
+function planMidiEdits(clip, regions) {
+  return regions.map(({ start, end }) => ({
+    loopStart: start,
+    loopEnd: end,
+    destBeat: clip.startTime + (start - clip.loopStart),
+    lengthBeats: end - start,
+  }));
+}
+
+function midiPreviewNotes(notes, rangeStart, rangeEnd) {
+  const visible = visibleNotes(notes, rangeStart, rangeEnd);
+  const pitches = visible.map((n) => n.pitch);
+  const low = Math.min(...pitches);
+  const high = Math.max(...pitches);
+  const length = rangeEnd - rangeStart;
+  return visible.flatMap((n) => [
+    (n.start - rangeStart) / length,
+    (n.end - rangeStart) / length,
+    high > low ? (n.pitch - low) / (high - low) : 0.5,
+  ]);
+}
+
 function chunkPlan(startSec, endSec, sampleRate, chunkSec, windowFrames) {
   const totalFrames = Math.round((endSec - startSec) * sampleRate);
   const chunkFrames = Math.max(windowFrames, Math.floor((chunkSec * sampleRate) / windowFrames) * windowFrames);
@@ -228,6 +289,12 @@ if (typeof module !== "undefined" && module.exports) {
     parseIdList,
     addedIds,
     clipAnalysisRange,
+    parseNotes,
+    msToBeats,
+    midiRegions,
+    shiftRegions,
+    planMidiEdits,
+    midiPreviewNotes,
     planClipEdits,
     chunkPlan,
     isAllZero,

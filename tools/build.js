@@ -135,6 +135,35 @@ function liveButton(id, label, patchRect, presRect) {
   };
 }
 
+function liveToggle(id, label, patchRect, presRect) {
+  return {
+    id,
+    automation: "off",
+    automationon: "on",
+    maxclass: "live.text",
+    numinlets: 1,
+    numoutlets: 2,
+    outlettype: ["", ""],
+    parameter_enable: 1,
+    patching_rect: patchRect,
+    saved_attribute_attributes: {
+      valueof: {
+        parameter_enum: ["off", "on"],
+        parameter_initial: [0],
+        parameter_initial_enable: 1,
+        parameter_linknames: 1,
+        parameter_longname: label,
+        parameter_mmax: 1,
+        parameter_shortname: label,
+        parameter_type: 2,
+      },
+    },
+    text: label,
+    texton: label,
+    ...presentationFields(label, presRect),
+  };
+}
+
 function themeColor(id, name, rect) {
   return newObj(id, `themecolor ${name}`, rect, 1, ["list", "bang"]);
 }
@@ -185,6 +214,7 @@ const DISPLAY_RECT = [6, 6, 380, 157];
 const GRID = { x0: 396, y0: 6, stepX: 80, stepY: 62, width: 76, height: 58 };
 const BUTTON_Y = 136;
 const BUTTON_HEIGHT = 22;
+const MIDI_TOGGLE_RECT = [GRID.x0, BUTTON_Y, 44, BUTTON_HEIGHT];
 const MENU_HEIGHT = 22;
 const THEME_COLORS = [
   "live_lcd_bg",
@@ -236,9 +266,14 @@ function buildPatcher(deviceCode, viewCode) {
   connect("prepend-menu-scope", 0, "codebox", 0);
   uiIds.push("menu-scope");
 
+  boxes.push(liveToggle("toggle-midi", "MIDI", [column(10), UI_PATCH_Y, 44, 22], MIDI_TOGGLE_RECT));
+  boxes.push(newObj("prepend-toggle-midi", "prepend midi", [column(10), PREPEND_Y, 90, 20], 1, [""]));
+  connect("toggle-midi", 0, "prepend-toggle-midi", 0);
+  connect("prepend-toggle-midi", 0, "codebox", 0);
+
   const buttons = [
-    { id: "button-analyze", label: "Analyze", message: "analyze", patchX: column(8), presRect: [GRID.x0, BUTTON_Y, 118, BUTTON_HEIGHT] },
-    { id: "button-strip", label: "Strip Silence", message: "strip", patchX: column(9), presRect: [GRID.x0 + 124, BUTTON_Y, 114, BUTTON_HEIGHT] },
+    { id: "button-analyze", label: "Analyze", message: "analyze", patchX: column(8), presRect: [GRID.x0 + 48, BUTTON_Y, 92, BUTTON_HEIGHT] },
+    { id: "button-strip", label: "Strip Silence", message: "strip", patchX: column(9), presRect: [GRID.x0 + 144, BUTTON_Y, 94, BUTTON_HEIGHT] },
   ];
   for (const b of buttons) {
     boxes.push(liveButton(b.id, b.label, [b.patchX, UI_PATCH_Y, 90, 22], b.presRect));
