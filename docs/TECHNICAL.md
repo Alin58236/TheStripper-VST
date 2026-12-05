@@ -1,4 +1,4 @@
-# Technical Documentation — TheStripper (Strip Silence for Max for Live)
+# Technical Documentation — The Stripper (Max for Live)
 
 Audience: developers maintaining or extending the device. For usage, see the [README](../README.md).
 Original design specs: [PLAN.md](PLAN.md) (engine) and [PLAN-UI.md](PLAN-UI.md) (display).
@@ -7,7 +7,7 @@ Original design specs: [PLAN.md](PLAN.md) (engine) and [PLAN-UI.md](PLAN-UI.md) 
 
 ## 1. Overview
 
-TheStripper is a Max for Live **audio effect** (`.amxd`) for Ableton Live 12 (bundled Max 9).
+The Stripper is a Max for Live **audio effect** (`.amxd`) for Ableton Live 12 (bundled Max 9).
 It splits arrangement audio clips at silent gaps: every sound region becomes its own clip at its
 original timeline position, and the silence becomes empty arrangement space.
 
@@ -34,7 +34,7 @@ arrangement or clips, and Live doesn't support ARA. Max for Live exposes the **L
 
 ```mermaid
 flowchart LR
-  subgraph Patch["StripSilence.amxd (patcher)"]
+  subgraph Patch["The Stripper.amxd (patcher)"]
     UI["live.dial ×5<br/>live.menu<br/>live.text ×2"]
     TD["live.thisdevice"]
     TC["themecolor ×9"]
@@ -341,7 +341,7 @@ is saved, automatable and mappable.
 
 `npm run build` runs `tools/build.js`:
 1. Reads Live's stock template `Resources/Misc/Max Devices/Max Audio Effect.amxd` (override with
-   `STRIPSILENCE_TEMPLATE`) and reuses its top-level patcher fields.
+   `THESTRIPPER_TEMPLATE`) and reuses its top-level patcher fields.
 2. Generates all boxes and patchlines programmatically. Ids are remapped to Max's `obj-N` convention.
 3. Embeds code: `v8.codebox.code` and `v8ui.textfile = { text, filename: "none", embed: 1 }`.
 4. Writes the container, a layout verified against Live's own `.amxd` files:

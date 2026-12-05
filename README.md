@@ -17,7 +17,7 @@ Think *Strip Silence* from Pro Tools or Logic, inside Ableton Live.
 
 ## Install
 
-1. Download `StripSilence.amxd` from the [Releases](https://github.com/Alin58236/TheStripper-VST/releases) page, or [build it yourself](#building-from-source).
+1. Download `The Stripper.amxd` from the [Releases](https://github.com/Alin58236/TheStripper-VST/releases) page, or [build it yourself](#building-from-source).
 2. Drag it onto your **Master** track. It works on any track, but Master is the natural spot.
 3. Optional: drop it into your User Library (`Documents/Ableton/User Library/Presets/Audio Effects/Max Audio Effect`) so it shows up in Live's browser.
 
@@ -103,11 +103,11 @@ You need [Node.js](https://nodejs.org) 18+ and Live 12 installed (the build uses
 
 ```bash
 npm test        # run the test suite
-npm run build   # writes dist/StripSilence.amxd
+npm run build   # writes "dist/The Stripper.amxd"
 ```
 
 If Live is installed somewhere non-standard, point the build at the template:
-`STRIPSILENCE_TEMPLATE="/path/to/Max Audio Effect.amxd" npm run build`
+`THESTRIPPER_TEMPLATE="/path/to/Max Audio Effect.amxd" npm run build`
 
 Project layout:
 

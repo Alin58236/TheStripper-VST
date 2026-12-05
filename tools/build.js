@@ -2,9 +2,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const ROOT = path.join(__dirname, "..");
-const OUT_PATH = path.join(ROOT, "dist", "StripSilence.amxd");
+const OUT_PATH = path.join(ROOT, "dist", "The Stripper.amxd");
 const TEMPLATE_PATH =
-  process.env.STRIPSILENCE_TEMPLATE ||
+  process.env.THESTRIPPER_TEMPLATE ||
   "C:\\ProgramData\\Ableton\\Live 12 Suite\\Resources\\Misc\\Max Devices\\Max Audio Effect.amxd";
 
 const HEADER_BYTES = 32;
@@ -14,7 +14,7 @@ const DEVICE_HEIGHT = 169;
 
 function readTemplatePatcher() {
   if (!fs.existsSync(TEMPLATE_PATH)) {
-    throw new Error(`Live's Max Audio Effect template not found at ${TEMPLATE_PATH} (set STRIPSILENCE_TEMPLATE)`);
+    throw new Error(`Live's Max Audio Effect template not found at ${TEMPLATE_PATH} (set THESTRIPPER_TEMPLATE)`);
   }
   const raw = fs.readFileSync(TEMPLATE_PATH);
   const json = raw.subarray(HEADER_BYTES, raw.length - 1).toString("utf8");

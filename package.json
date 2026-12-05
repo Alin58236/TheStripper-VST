@@ -1,7 +1,7 @@
 {
-  "name": "strip-silence-m4l",
+  "name": "the-stripper-m4l",
   "version": "1.0.0",
-  "description": "Max for Live device that strips silence from arrangement audio clips by splitting them",
+  "description": "The Stripper: Max for Live device that strips silence from arrangement audio clips by splitting them",
   "private": true,
   "license": "MIT",
   "author": "Alin Stoia",
