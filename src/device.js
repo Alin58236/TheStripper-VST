@@ -115,7 +115,7 @@ function setStatus(text) {
 }
 
 function abortJob(error) {
-  post("Strip Silence error: " + error.message + "\n");
+  post("The Stripper error: " + error.message + "\n");
   if (job) {
     cancelAnalysis();
     clearPendingAnalysis();
@@ -268,7 +268,7 @@ function safely(fn, ...args) {
   try {
     fn(...args);
   } catch (error) {
-    post("Strip Silence callback error: " + error.message + "\n");
+    post("The Stripper callback error: " + error.message + "\n");
   }
 }
 

@@ -6,7 +6,7 @@ const vm = require("node:vm");
 const { execFileSync } = require("node:child_process");
 
 const root = path.join(__dirname, "..");
-const outPath = path.join(root, "dist", "StripSilence.amxd");
+const outPath = path.join(root, "dist", "The Stripper.amxd");
 
 execFileSync(process.execPath, [path.join(root, "tools", "build.js")], { stdio: "pipe" });
 const bytes = fs.readFileSync(outPath);
