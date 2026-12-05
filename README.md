@@ -17,9 +17,23 @@ Think *Strip Silence* from Pro Tools or Logic, inside Ableton Live.
 
 ## Install
 
-1. Download `The Stripper.amxd` from the [Releases](https://github.com/Alin58236/TheStripper-VST/releases) page, or [build it yourself](#building-from-source).
-2. Drag it onto your **Master** track. It works on any track, but Master is the natural spot.
-3. Optional: drop it into your User Library (`Documents/Ableton/User Library/Presets/Audio Effects/Max Audio Effect`) so it shows up in Live's browser.
+Download an installer from the [Releases](https://github.com/Alin58236/TheStripper-VST/releases) page:
+
+| Platform | Download | What it does |
+|---|---|---|
+| Windows | `TheStripper-Setup-x.y.z.exe` | Installs into your Ableton User Library (found from Live's settings) or any folder you pick. No admin rights needed. Uninstall from Apps & features |
+| macOS | `TheStripper-x.y.z.dmg` | Open it and run **Install The Stripper**. Same default, or **Choose Folder...** for another location |
+
+Then restart Live (or refresh the browser) and find the device under **Audio Effects > Max Audio Effect**. Drag it onto your **Master** track. It works on any track, but Master is the natural spot.
+
+**The installers are not code-signed yet, so each OS warns once:**
+
+- **Windows SmartScreen** ("Windows protected your PC"): click **More info**, then **Run anyway**.
+- **macOS 15 and later**: double-click the installer, dismiss the "can't be opened" message, open **System Settings > Privacy & Security**, scroll to Security and click **Open Anyway** next to "Install The Stripper". On macOS 14 and earlier, right-click the app and choose **Open**.
+
+If the User Library path contains non-ASCII characters the Windows installer can't detect it and offers `Documents\Ableton\User Library` instead. Use **Browse** to pick the right folder.
+
+**Manual install:** download `TheStripper-x.y.z-device.zip` from the same page, unzip it to get `The Stripper.amxd` (or [build it yourself](#building-from-source)) and drag it onto a track, or copy it into `Documents/Ableton/User Library/Presets/Audio Effects/Max Audio Effect`.
 
 The device passes audio through untouched. You can leave it on the Master permanently.
 
@@ -112,15 +126,12 @@ For each audio clip, the device reads the audio file in chunks and measures the 
 
 ## Building from source
 
-You need [Node.js](https://nodejs.org) 18+ and Live 12 installed (the build uses Live's stock device template).
+You need [Node.js](https://nodejs.org) 18+. Live is not required to build.
 
 ```bash
 npm test        # run the test suite
 npm run build   # writes "dist/The Stripper.amxd"
 ```
-
-If Live is installed somewhere non-standard, point the build at the template:
-`THESTRIPPER_TEMPLATE="/path/to/Max Audio Effect.amxd" npm run build`
 
 Project layout:
 
@@ -130,6 +141,7 @@ Project layout:
 | `src/device.js` | Max/Live glue: reads clips, runs analysis, edits the arrangement |
 | `src/view.js` | The custom display (`v8ui`) |
 | `tools/build.js` | Bundles the code and generates the `.amxd` |
+| `installer/` | Windows (Inno Setup) and macOS (DMG + installer app) installers |
 | `docs/` | [Technical documentation](docs/TECHNICAL.md) and design specs |
 
 ## License

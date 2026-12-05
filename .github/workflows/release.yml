@@ -1,0 +1,196 @@
+name: Release
+
+# Push a tag such as v1.0.0 (or v1.0.0-rc1). The tag's base version must match package.json.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      # The repository uses SHA-256 object hashes, which actions/checkout cannot fetch.
+      # A plain clone detects the object format itself.
+      - name: Check out the tagged commit
+        shell: bash
+        run: |
+          git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" .
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check tag matches package.json
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          BASE="${VERSION%%-*}"
+          PACKAGE_VERSION="$(node -p "require('./package.json').version")"
+          if [ "$BASE" != "$PACKAGE_VERSION" ]; then
+            echo "::error::Tag $TAG does not match package.json version $PACKAGE_VERSION"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: amxd
+          path: dist/The Stripper.amxd
+          if-no-files-found: error
+
+  windows:
+    needs: build
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      # The repository uses SHA-256 object hashes, which actions/checkout cannot fetch.
+      # A plain clone detects the object format itself.
+      - name: Check out the tagged commit
+        shell: bash
+        run: |
+          git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" .
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/download-artifact@v4
+        with:
+          name: amxd
+          path: dist
+      - name: Install Inno Setup if missing
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe not found after install" }
+      - name: Compile installer
+        shell: pwsh
+        run: |
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" installer\windows\TheStripper.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+      - name: Smoke test (silent install and uninstall)
+        shell: pwsh
+        run: |
+          $setup = (Resolve-Path "dist\TheStripper-Setup-$env:VERSION.exe").Path
+          $flags = @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-")
+
+          function Wait-ForRemoval($path) {
+            for ($i = 0; $i -lt 60; $i++) {
+              if (-not (Test-Path $path)) { return }
+              Start-Sleep -Seconds 1
+            }
+            throw "$path still exists after uninstall"
+          }
+
+          # Custom folder
+          $dir = Join-Path $env:RUNNER_TEMP "stripper-custom"
+          Start-Process -FilePath $setup -ArgumentList ($flags + "/DIR=`"$dir`"") -Wait
+          $device = Join-Path $dir "The Stripper.amxd"
+          if (-not (Test-Path $device)) { throw "Device missing after install: $device" }
+          $uninstaller = Join-Path $dir "unins000.exe"
+          if (-not (Test-Path $uninstaller)) { throw "Uninstaller missing: $uninstaller" }
+          Start-Process -FilePath $uninstaller -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") -Wait
+          Wait-ForRemoval $device
+
+          # Default folder: the runner has no Live, so this is the Documents fallback
+          $default = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "Ableton\User Library\Presets\Audio Effects\Max Audio Effect"
+          Start-Process -FilePath $setup -ArgumentList $flags -Wait
+          $device = Join-Path $default "The Stripper.amxd"
+          if (-not (Test-Path $device)) { throw "Device missing after default install: $device" }
+          Start-Process -FilePath (Join-Path $default "unins000.exe") -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") -Wait
+          Wait-ForRemoval $device
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: dist/TheStripper-Setup-*.exe
+          if-no-files-found: error
+
+  macos:
+    needs: build
+    runs-on: macos-latest
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      # The repository uses SHA-256 object hashes, which actions/checkout cannot fetch.
+      # A plain clone detects the object format itself.
+      - name: Check out the tagged commit
+        shell: bash
+        run: |
+          git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" .
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/download-artifact@v4
+        with:
+          name: amxd
+          path: dist
+      - name: Test library detection against fixtures
+        run: node --test test/installer.test.js
+      - name: Build installer app and DMG
+        run: |
+          set -euo pipefail
+          STAGE="$RUNNER_TEMP/dmg-stage"
+          APP="$STAGE/Install The Stripper.app"
+          mkdir -p "$STAGE"
+          osacompile -o "$APP" "installer/macos/Install The Stripper.applescript"
+          cp "dist/The Stripper.amxd" "$APP/Contents/Resources/"
+          cp installer/macos/detect-user-library.sh "$APP/Contents/Resources/"
+          chmod 755 "$APP/Contents/Resources/detect-user-library.sh"
+          # Adding resources invalidates osacompile's signature; re-sign ad hoc so the app is not "damaged".
+          codesign --force --deep --sign - "$APP"
+          cp "dist/The Stripper.amxd" "$STAGE/"
+          cp LICENSE "$STAGE/LICENSE.txt"
+          cp installer/macos/README.txt "$STAGE/README.txt"
+          hdiutil create -volname "The Stripper" -srcfolder "$STAGE" -ov -format UDZO "dist/TheStripper-$VERSION.dmg"
+      - name: Verify DMG contents
+        run: |
+          set -euo pipefail
+          MOUNT="$RUNNER_TEMP/dmg-mount"
+          mkdir -p "$MOUNT"
+          hdiutil attach "dist/TheStripper-$VERSION.dmg" -mountpoint "$MOUNT" -nobrowse -quiet
+          test -f "$MOUNT/Install The Stripper.app/Contents/Resources/The Stripper.amxd"
+          test -x "$MOUNT/Install The Stripper.app/Contents/Resources/detect-user-library.sh"
+          test -f "$MOUNT/README.txt"
+          sh "$MOUNT/Install The Stripper.app/Contents/Resources/detect-user-library.sh"
+          hdiutil detach "$MOUNT" -quiet
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-installer
+          path: dist/TheStripper-*.dmg
+          if-no-files-found: error
+
+  release:
+    needs: [build, windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+      # GitHub replaces spaces in asset names with dots ("The.Stripper.amxd"), and Live names the
+      # device after its file, so the manual download ships zipped to keep "The Stripper.amxd".
+      - name: Zip the device for manual install
+        run: cd assets/amxd && zip -q "../TheStripper-$VERSION-device.zip" "The Stripper.amxd"
+      - name: Create draft release
+        run: |
+          set -euo pipefail
+          PRERELEASE=""
+          case "$TAG" in *-*) PRERELEASE="--prerelease" ;; esac
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --generate-notes $PRERELEASE \
+            "assets/TheStripper-$VERSION-device.zip" \
+            assets/windows-installer/TheStripper-Setup-*.exe \
+            assets/macos-installer/TheStripper-*.dmg
