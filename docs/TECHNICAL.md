@@ -388,8 +388,9 @@ toggle as `midienabled`; the view keeps it across `clip` messages.
 ## 9. Build and `.amxd` format
 
 `npm run build` runs `tools/build.js`:
-1. Reads Live's stock template `Resources/Misc/Max Devices/Max Audio Effect.amxd` (override with
-   `THESTRIPPER_TEMPLATE`) and reuses its top-level patcher fields.
+1. Starts from `BASE_PATCHER`, a constant holding the top-level patcher fields of Live's stock
+   Max Audio Effect template (fileversion, default fonts, grid and toolbar flags, `project`). The
+   build reads nothing outside the repo and needs no Live install.
 2. Generates all boxes and patchlines programmatically. Ids are remapped to Max's `obj-N` convention.
 3. Embeds code: `v8.codebox.code` and `v8ui.textfile = { text, filename: "none", embed: 1 }`.
 4. Writes the container, a layout verified against Live's own `.amxd` files:
@@ -412,8 +413,7 @@ in presentation mode. The MIDI toggle is a `live.text` in toggle mode (the real 
 omits the `mode` key; only buttons write `"mode": 0`) with a visible, saved `off`/`on` parameter.
 The button row at y = 136 is MIDI (44 wide), Analyze (92), Strip Silence (94), 4px apart.
 
-**Dependency:** the build needs Live installed (template path). `dist/` is gitignored; distribute
-the `.amxd` via GitHub Releases.
+`dist/` is gitignored; the `.amxd` and the installers are distributed via GitHub Releases (§14).
 
 ---
 
@@ -426,7 +426,8 @@ npm test     # node --test (built-in runner, zero dependencies)
 | Suite | Covers |
 |---|---|
 | `test/core.test.js` | Every `core.js` function: levels, detection rules, warp interpolation/extrapolation, id/warp parsing, range clamping, edit plans (warped/unwarped), chunking, formatting, note parsing, `midiRegions`, MIDI edit plans and preview notes |
-| `test/build.test.js` | `.amxd` header/length/NUL, JSON validity, `obj-N` ids, every patchline in range, codebox/v8ui wiring, themecolor chains and trigger order, presentation rects inside 640×169 with no overlaps, dial defaults, MIDI toggle shape/wiring (never banged), button row layout, both embedded scripts parse, `core.js` free of Max globals, view.js paints every mode (including MIDI previews) against a stubbed `mgraphics` |
+| `test/installer.test.js` | `installer/macos/detect-user-library.sh` run through `sh` against `installer/test/fixtures/` (relocated library with spaces, newest-mtime choice, XML entities, no Library.cfg, default prefs root). Skipped if `sh` is missing |
+| `test/build.test.js` | `.amxd` header/length/NUL, JSON validity, `obj-N` ids, every patchline in range, codebox/v8ui wiring, themecolor chains and trigger order, presentation rects inside 640×169 with no overlaps, dial defaults, MIDI toggle shape/wiring (never banged), button row layout, both embedded scripts parse, `core.js` free of Max globals, view.js paints every mode (including MIDI previews) against a stubbed `mgraphics`, build is self-contained (no Live paths, works with an empty environment) |
 
 **What tests can't cover:** real LOM behavior and real Max rendering. Changes to `device.js`
 editing or LOM calls must be checked in Live on a throwaway set. Watch the Max Console: every
@@ -462,7 +463,8 @@ Object ids are passed to `call()` as two atoms (`"id", n`). Ids are runtime-only
 | Edit speed bound by Live redraw | Large sets take time | Batch per track; nothing else to gain from threading (LOM is main-thread only) |
 | Analysis in JS main thread | Long files briefly occupy the UI thread | Move analysis to `node.script` + worker threads |
 | `buffer~` completion bang has no id | Mitigated by single-read engine | n/a |
-| Build depends on a local Live install | CI can't build without the template | Vendor a minimal template |
+| Installers are unsigned | One-time SmartScreen / Gatekeeper warning | Add code signing and notarization secrets plus a signing step per job |
+| Windows installer can't read non-ASCII User Library paths | Falls back to Documents; user must Browse | Parse Library.cfg as UTF-8 |
 
 ---
 
@@ -475,3 +477,58 @@ Object ids are passed to `call()` as two atoms (`"id", n`). Ids are runtime-only
 3. `src/core.js`: extend `detectRegions`' params, **test first** in `test/core.test.js`.
 4. Update the defaults test in `test/build.test.js` and the README Controls table.
 5. `npm test && npm run build`, then verify in Live.
+
+---
+
+## 14. Installers & releases
+
+Both installers copy `The Stripper.amxd` to `<User Library>/Presets/Audio Effects/Max Audio Effect`,
+which shows up in Live's browser under Audio Effects > Max Audio Effect. They are unsigned.
+
+**Finding the User Library.** Live stores it in `Library.cfg`:
+
+```xml
+<ProjectName Value="User Library" />
+<ProjectPath Value="C:/Users/me/Documents/Ableton" />
+```
+
+The library is `ProjectPath/ProjectName`. Several Live versions can leave several files, so the
+most recently modified one wins (version folder names don't sort correctly as text). Without a
+usable file, the fallback is `Documents\Ableton\User Library` (Windows) or
+`~/Music/Ableton/User Library` (macOS).
+
+| | Windows | macOS |
+|---|---|---|
+| Config location | `%APPDATA%\Ableton\Live <ver>\Preferences\Library.cfg` | `~/Library/Preferences/Ableton/Live <ver>/Library.cfg` |
+| Sources | `installer/windows/TheStripper.iss` | `installer/macos/` |
+| Packaging | Inno Setup 6, per-user (`PrivilegesRequired=lowest`), `TheStripper-Setup-<ver>.exe` | `osacompile` installer app inside a DMG, `TheStripper-<ver>.dmg` |
+| Folder choice | Directory page with Browse (`DefaultDirName={code:DetectDeviceDir}`) | Dialog with Install / Choose Folder... / Cancel |
+| Uninstall | `unins000.exe` in the install folder (Apps & features) | Delete the `.amxd` |
+
+**Windows.** `[Code]` enumerates `{userappdata}\Ableton\Live *`, compares the `Library.cfg`
+last-write FILETIMEs (read with `GetFileTime` from kernel32) and extracts the two values with
+string parsing, decoding XML entities. The file is UTF-8 but read as ANSI, so non-ASCII paths are
+a known limitation: a path that doesn't exist after decoding falls back to Documents. `UsePreviousAppDir=yes`
+reuses the last folder on upgrade. The version comes from `ISCC /DAppVersion=<version>`.
+The `AppId` GUID must never change, or upgrades and uninstall break.
+
+**macOS.** A `.pkg` can't offer an arbitrary destination, so the DMG holds an AppleScript app
+(`Install The Stripper.applescript`) plus the `.amxd`, `README.txt` and the license. The app finds the
+`.amxd` and `detect-user-library.sh` in its own `Contents/Resources` (copied in after `osacompile`, then
+re-signed ad hoc). `detect-user-library.sh [prefs-root]` is POSIX sh using only BSD/GNU-compatible
+`ls`, `sed`, `tr` and `head`; the optional argument lets tests point it at fixtures.
+
+**Release workflow** (`.github/workflows/release.yml`), triggered by pushing a tag `v*`:
+
+1. `build` (ubuntu): tag must equal `v` + `package.json` version (a suffix such as `-rc1` is allowed,
+   the part before the first `-` must match), `npm test`, `npm run build`, upload the `.amxd`.
+2. `windows`: compile the installer (installs Inno Setup via Chocolatey if missing), then smoke test:
+   silent install to a temp folder, check the file, silent uninstall, check it is gone; repeat with the
+   default folder (the runner has no Live, so this exercises the Documents fallback).
+3. `macos`: run `test/installer.test.js`, build the app and DMG, mount it and check its contents.
+4. `release`: `gh release create <tag> --draft --generate-notes` with `TheStripper-<ver>-device.zip` (the
+   `.amxd`, zipped because GitHub turns spaces in asset names into dots), the `.exe` and the `.dmg`
+   (`--prerelease` for tags containing `-`). It is a draft: review and publish it by hand.
+
+To cut a release: bump `package.json`, merge, then `git tag v1.0.0 && git push origin v1.0.0`.
+To try the pipeline first, push `v1.0.0-rc1`, then delete the draft and the tag.
