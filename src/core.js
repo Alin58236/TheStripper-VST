@@ -62,6 +62,11 @@ function isNoOp(regions, durationSec, epsSec = 0.001) {
   return regions[0].start <= epsSec && regions[0].end >= durationSec - epsSec;
 }
 
+function clipDecision(regions, durationSec) {
+  if (regions.length === 0) return "remove";
+  return isNoOp(regions, durationSec) ? "keep" : "split";
+}
+
 function sortedMarkers(markers, key) {
   if (!Array.isArray(markers) || markers.length < 2) {
     throw new Error("At least 2 warp markers are required");
@@ -228,7 +233,13 @@ function formatSummary(stats) {
   const clips = `${stats.clips} ${stats.clips === 1 ? "clip" : "clips"}`;
   const body = `${clips} → ${stats.regions} ${stats.regions === 1 ? "region" : "regions"}, ${formatDuration(stats.silenceSec)} silence`;
   const head = stats.dryRun ? `Analysis: ${body} would be removed.` : `Done: ${body} removed.`;
-  return stats.skipped > 0 ? `${head} ${stats.skipped} skipped (see Max window).` : head;
+  const removed = stats.removed > 0 ? ` ${removedClipsText(stats)}.` : "";
+  const skipped = stats.skipped > 0 ? ` ${stats.skipped} skipped (see Max window).` : "";
+  return head + removed + skipped;
+}
+
+function removedClipsText(stats) {
+  return `${plural(stats.removed, "silent clip")} ${stats.dryRun ? "would be deleted" : "deleted"}`;
 }
 
 function downsampleMax(levels, n) {
@@ -274,6 +285,7 @@ function formatResultLines(stats, elapsedSec) {
     stats.dryRun ? "Analysis" : "Done",
     `${plural(stats.clips, "clip")} · ${plural(stats.regions, "region")}`,
     `${formatDuration(stats.silenceSec)} silence ${stats.dryRun ? "would be removed" : "removed"}`,
+    ...(stats.removed > 0 ? [removedClipsText(stats)] : []),
     stats.skipped > 0 ? `${stats.skipped} skipped · ${elapsed}` : elapsed,
   ];
 }
@@ -283,6 +295,7 @@ if (typeof module !== "undefined" && module.exports) {
     windowLevelsDb,
     detectRegions,
     isNoOp,
+    clipDecision,
     beatToSec,
     secToBeat,
     parseWarpMarkers,

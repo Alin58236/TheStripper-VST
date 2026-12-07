@@ -115,8 +115,8 @@ function progress(frac, ...words) {
   mgraphics.redraw();
 }
 
-function results(clips, regionCount, silenceSec, skipped, elapsedSec, dryRun) {
-  const stats = { clips, regions: regionCount, silenceSec, skipped, dryRun: dryRun == 1 };
+function results(clips, regionCount, silenceSec, skipped, elapsedSec, dryRun, removed = 0) {
+  const stats = { clips, regions: regionCount, silenceSec, skipped, removed, dryRun: dryRun == 1 };
   view.mode = "results";
   view.resultLines = formatResultLines(stats, elapsedSec);
   mgraphics.redraw();
@@ -246,7 +246,9 @@ function isMidiPreview() {
 
 function previewSummary() {
   const parts = [];
-  if (view.hasRegions) {
+  if (view.hasRegions && view.regionCount === 0 && !isMidiPreview()) {
+    parts.push("Silent clip · will be deleted");
+  } else if (view.hasRegions) {
     const percent = view.durationSec > 0 ? Math.round((view.silenceSec / view.durationSec) * 100) : 0;
     parts.push(`${regionLabel(view.regionCount)} · ${formatDuration(view.silenceSec)} silence (${percent}%)`);
   }

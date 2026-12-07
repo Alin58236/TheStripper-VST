@@ -15,7 +15,8 @@ on, arrangement MIDI clips are split the same way at gaps between notes (see [PL
 **Goals**
 - Non-destructive: audio files are never written; only clip boundaries change.
 - Time-exact: no region moves, so multitrack sync is preserved.
-- Never lose material: whole clips are never deleted; a failed edit restores the original.
+- Never lose material by accident: only clips verified as entirely silent are deleted (never on a failed
+  read); a failed edit restores the original.
 - Tune visually before committing (preview + dry run).
 
 **Non-goals (v1)**
@@ -149,8 +150,12 @@ stateDiagram-v2
 3. **Analyze** via the shared analysis engine (§4.2). MIDI clips skip the engine (no buffer reads):
    `processMidiClip` computes `midiRegions` synchronously from the notes read with
    `get_all_notes_extended`, then continues at step 4.
-4. **Decide.** `isAllZero` → skip ("could not read audio"). `detectRegions` → `isNoOp` (no
-   regions, or one region spanning the whole clip) → skip ("nothing to strip").
+4. **Decide.** All-zero levels (`isAllZero`) count as real silence only if `isReadableFile` (Max's
+   `File` object: the file opens and isn't empty) confirms the file; otherwise skip ("could not read
+   audio"). Then `clipDecision(detectRegions(…))`: one region spanning the whole clip → skip
+   ("nothing to strip"); **no regions → `removeSilentClip()`** deletes the clip (Analyze only counts
+   it, in `stats.removed`, and its whole length as silence); otherwise split. MIDI keeps `isNoOp`, so
+   an empty MIDI clip is skipped, never deleted.
 5. **Edit** (strip only) with `stripClip()` (§5), then record stats and timing. Audio and MIDI
    share `finishClip()` from this point; the plan is passed as a function so a planning error
    still becomes an "edit failed" skip. For MIDI the timing log reads `analysis Xms` (the note
@@ -346,9 +351,12 @@ Regions are in absolute clip beats. `isNoOp` is applied to the regions shifted b
 `parseWarpMarkers`. `midiPreviewNotes` flattens visible notes to `x0 x1 y` triples for the view
 (x over the range, y by pitch between the lowest and highest visible note, 0.5 for a single pitch).
 
-**Safety rules:** `isNoOp` treats *no regions* as a no-op. An all-silent result more likely means
-a bad threshold or a failed read, so the clip is skipped, never deleted. `isAllZero` catches
-reads that returned only digital silence.
+**Safety rules:** `clipDecision` returns `remove` for no regions, `keep` for one region spanning the
+clip, otherwise `split`. A whole audio clip is deleted only when it's genuinely silent: digital
+silence (`isAllZero`) must come from a file that `isReadableFile` confirms, because a failed read
+also looks like all zeros. A threshold set far too high still makes every clip count as silent,
+which is why the preview flags "Silent clip · will be deleted" and Analyze reports
+`N silent clips would be deleted`. `isNoOp` (no regions = no-op) is kept for MIDI.
 
 ---
 
