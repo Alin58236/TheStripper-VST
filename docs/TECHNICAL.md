@@ -205,6 +205,9 @@ Paths from Live are normalized to forward slashes for Max.
 - `init()` creates `new LiveAPI(onDetailClip, "live_set view")` with `property = "detail_clip"`.
 - The observer callback **never touches Live directly**. It defers `showPreview(id)`, because LOM
   changes made from inside a notification fail.
+- Live also calls the callback with `["id", n]`, the id of the observed `View` object itself, when
+  the observer is created. `detailClipId` only accepts `["detail_clip", "id", n]` notifications, so
+  the View is never read as a clip (that used to log `'View' object has no attribute …` errors).
 - id 0 (nothing selected, or the device was clicked) is ignored, so the last preview stays.
   Changes during a job are ignored.
 - Preview uses the same engine and skip rules except "looped" and the tempo-automation rule.

@@ -109,6 +109,13 @@ function parseIdList(raw) {
     .filter((n) => Number.isFinite(n) && n !== 0);
 }
 
+function detailClipId(args) {
+  const tokens = Array.isArray(args) ? args : typeof args === "string" ? args.split(/\s+/) : [];
+  if (tokens[0] !== "detail_clip") return null;
+  const id = Number(tokens[tokens.indexOf("id") + 1]);
+  return tokens.includes("id") && Number.isFinite(id) ? id : null;
+}
+
 function addedIds(knownIds, currentIds) {
   return currentIds.filter((id) => !knownIds.has(id));
 }
@@ -301,6 +308,7 @@ if (typeof module !== "undefined" && module.exports) {
     parseWarpMarkers,
     parseIdList,
     addedIds,
+    detailClipId,
     clipAnalysisRange,
     parseNotes,
     msToBeats,

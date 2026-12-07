@@ -518,9 +518,9 @@ function recordClip(clip, regionCount, silenceSec, timing) {
 // ---- preview ----
 
 function onDetailClip(args) {
-  const ids = parseIdList(args);
-  if (ids.length === 0) return;
-  defer(() => showPreview(ids[0]));
+  const clipId = detailClipId(args);
+  if (!clipId) return;
+  defer(() => showPreview(clipId));
 }
 
 function clearPreview() {

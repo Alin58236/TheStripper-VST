@@ -506,3 +506,13 @@ test("formatResultLines adds a line for deleted silent clips only when there are
   const dry = core.formatResultLines({ ...base, removed: 1, dryRun: true }, 2);
   assert.ok(dry.includes("1 silent clip would be deleted"));
 });
+
+test("detailClipId: only detail_clip notifications yield a clip id", () => {
+  assert.equal(core.detailClipId(["detail_clip", "id", 12]), 12);
+  assert.equal(core.detailClipId("detail_clip id 12"), 12);
+  assert.equal(core.detailClipId(["detail_clip", "id", 0]), 0);
+  assert.equal(core.detailClipId(["id", 3]), null, "the observed object's own id is not a clip");
+  assert.equal(core.detailClipId("id 3"), null);
+  assert.equal(core.detailClipId([]), null);
+  assert.equal(core.detailClipId(undefined), null);
+});
