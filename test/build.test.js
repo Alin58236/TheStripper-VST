@@ -318,3 +318,12 @@ test("view flags a fully silent audio clip and reports deleted silent clips in t
   paintAfter("results(12, 57, 192, 0, 8.4, 0, 2)");
   assert.ok(shownText().includes("2 silent clips deleted"));
 });
+
+test("view results show ignored tracks", () => {
+  const { context, calls } = loadView();
+  const run = (code) => vm.runInContext(code, context);
+  run("results(4, 9, 30, 1, 2.5, 1, 0, 6)");
+  run("paint()");
+  const shown = calls.filter((c) => c[0] === "show_text").map((c) => c[1]);
+  assert.ok(shown.includes("1 skipped · 6 tracks ignored · 2.5s"));
+});

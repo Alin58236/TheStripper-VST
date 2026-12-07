@@ -139,13 +139,18 @@ stateDiagram-v2
   Finished --> Idle: results + summary
 ```
 
-1. **Collect.** Iterate `live_set tracks`. Keep tracks with `has_audio_input == 1` (or
-   `has_midi_input == 1` when the MIDI toggle is on), `is_foldable == 0` (not a group),
-   `is_frozen == 0`, and, when Scope is "Soloed", `solo == 1`.
-   Queue every id in each track's `arrangement_clips`.
+1. **Collect.** Iterate `live_set tracks`. `readTrackInfo` reads name, `has_audio_input`,
+   `has_midi_input`, `is_foldable`, `is_frozen` and `solo`; the pure `trackIgnoreReason` returns
+   "group track", "frozen", "not an audio or MIDI track", "MIDI track, MIDI toggle off" or
+   "not soloed" (Scope "Soloed"), else null. Each ignored track is logged
+   (`track "<name>": ignored (<reason>)`) and counted in `stats.ignored`, which the summary and
+   results report as "N tracks ignored". Kept tracks with no `arrangement_clips` are logged as
+   having no Arrangement clips (a hint that the clips live in Session View). Queue every id in each
+   kept track's `arrangement_clips`.
 2. **Per clip:** `readClip()` reads every property needed up front (§6), then `skipReason()`:
-   not audio, looped, non-WAV/AIFF extension, unwarped while tempo is automated
-   (`master_track mixer_device song_tempo` → `automation_state != 0`), or warped with fewer than 2 warp markers.
+   not audio, looped, non-WAV/AIFF extension, or warped with fewer than 2 warp markers.
+   Tempo automation (`master_track mixer_device song_tempo` → `automation_state != 0`, read once per job)
+   no longer skips anything; it routes unwarped clips to the probe chain (§6).
    MIDI clips only have two rules: "MIDI disabled" (toggle off, defensive) and looped.
 3. **Analyze** via the shared analysis engine (§4.2). MIDI clips skip the engine (no buffer reads):
    `processMidiClip` computes `midiRegions` synchronously from the notes read with
@@ -205,9 +210,12 @@ Paths from Live are normalized to forward slashes for Max.
 - `init()` creates `new LiveAPI(onDetailClip, "live_set view")` with `property = "detail_clip"`.
 - The observer callback **never touches Live directly**. It defers `showPreview(id)`, because LOM
   changes made from inside a notification fail.
+- Live also calls the callback with `["id", n]`, the id of the observed `View` object itself, when
+  the observer is created. `detailClipId` only accepts `["detail_clip", "id", n]` notifications, so
+  the View is never read as a clip (that used to log `'View' object has no attribute …` errors).
 - id 0 (nothing selected, or the device was clicked) is ignored, so the last preview stays.
   Changes during a job are ignored.
-- Preview uses the same engine and skip rules except "looped" and the tempo-automation rule.
+- Preview uses the same engine and skip rules except "looped".
   Session clips can be previewed.
 - MIDI clips are always previewed, whatever the toggle state, without the analysis engine:
   `showMidiPreview` reads the notes and tempo, stores `preview = { kind: "midi", notes, rangeStart,
@@ -321,7 +329,23 @@ for the header durations, so tempo automation never causes a MIDI skip.
 | unwarped | `s`, `e` | `start_time + (s − loop_start) · tempo/60` | `(e − s) · tempo/60` |
 | warped | `secToBeat(s)`, `secToBeat(e)` | `start_time + (secToBeat(s) − loop_start)` | `secToBeat(e) − secToBeat(s)` |
 
-Unwarped clips under tempo automation are skipped because the constant-tempo formula would be wrong.
+**Probe chain**, `stripClipChained`, for unwarped clips while `tempoAutomated` (the constant-tempo
+formula would be wrong, and the LOM can't read the tempo envelope). An unwarped clip keeps its
+real-time length, so Live converts seconds to beats when a clip is duplicated to a new position.
+`planChainSteps(loop_start, regions, MIN_PROBE_SEC)` gives each region `{ loopStart, loopEnd, gap }`,
+where `gap` is the file-seconds span since the previous region (`null` if none). Left to right, with
+`cursor` starting at `start_time` (the original is already deleted, so the span is free):
+
+1. Gap ≥ `MIN_PROBE_SEC` (0.05 s): shape the scratch to the gap, duplicate it to `cursor`, read the
+   probe's `end_time` as the new `cursor`, delete the probe.
+2. Shorter gap: `cursor += gap · beatsPerSec`, using the rate measured from the last placed region
+   (`job.tempo / 60` before the first). Live may refuse very short clips; the error is negligible.
+3. Shape the scratch to the region (no length check; the scratch sits at a different tempo), duplicate
+   it to `cursor`, then `cursor = end_time`.
+
+Probes are tracked in `created` while they exist, so a failure restores the original as usual. If the
+last region ends at `loop_end` and the final `end_time` differs from the clip's by more than
+`LENGTH_TOLERANCE_BEATS`, a drift warning is posted (no abort).
 
 ---
 
@@ -464,7 +488,7 @@ Object ids are passed to `call()` as two atoms (`"id", n`). Ids are runtime-only
 | No undo grouping | A strip produces many undo steps | Test the undocumented `Song.begin_undo_step` / `end_undo_step` |
 | Looped clips skipped | User must unloop or consolidate | Plan regions per loop iteration |
 | WAV/AIFF only | MP3/FLAC skipped | Parse via Node for Max, or ask users to consolidate |
-| Tempo automation + unwarped | Skipped | Integrate the tempo automation envelope |
+| Tempo automation + unwarped | Probe chain adds one duplicate and delete per gap, so it is slower; gaps under 50 ms are extrapolated at the local rate | Read the tempo automation envelope if the LOM ever exposes it |
 | Take lanes ignored | Comp lanes not processed | Iterate `take_lanes` |
 | MIDI: CC / pedal automation ignored | A sustain pedal held across a gap is still cut | Raise Post or Min Silence; or read clip envelopes |
 | MIDI: looped clips skipped, tempo read once per job | Looped MIDI clips are untouched | Plan regions per loop iteration |

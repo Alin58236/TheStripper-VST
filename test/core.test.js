@@ -213,6 +213,35 @@ test("planClipEdits: unwarped at 120 bpm", () => {
   near(plan[1].lengthBeats, 3);
 });
 
+test("planChainSteps: region at clip start has no gap", () => {
+  const steps = core.planChainSteps(1, [{ start: 1, end: 2 }], 0.05);
+  assert.deepEqual(steps, [{ loopStart: 1, loopEnd: 2, gap: null }]);
+});
+
+test("planChainSteps: gaps between regions are probed", () => {
+  const steps = core.planChainSteps(0, [{ start: 1, end: 2 }, { start: 3, end: 4 }], 0.05);
+  assert.deepEqual(steps[0].gap, { start: 0, end: 1, probe: true });
+  assert.deepEqual(steps[1].gap, { start: 2, end: 3, probe: true });
+  assert.equal(steps[1].loopStart, 3);
+  assert.equal(steps[1].loopEnd, 4);
+});
+
+test("planChainSteps: gaps shorter than the minimum probe are not probed", () => {
+  const steps = core.planChainSteps(0, [{ start: 0.02, end: 1 }, { start: 1.1, end: 2 }], 0.05);
+  assert.deepEqual(steps[0].gap, { start: 0, end: 0.02, probe: false });
+  assert.deepEqual(steps[1].gap, { start: 1, end: 1.1, probe: true });
+});
+
+test("planChainSteps: touching regions have no gap", () => {
+  const steps = core.planChainSteps(0, [{ start: 0, end: 1 }, { start: 1 + 1e-9, end: 2 }], 0.05);
+  assert.equal(steps[0].gap, null);
+  assert.equal(steps[1].gap, null);
+});
+
+test("planChainSteps: no regions yields no steps", () => {
+  assert.deepEqual(core.planChainSteps(0, [], 0.05), []);
+});
+
 test("planClipEdits: warped with non-linear markers", () => {
   const clip = {
     warping: true,
@@ -505,4 +534,47 @@ test("formatResultLines adds a line for deleted silent clips only when there are
   assert.ok(lines.includes("2 silent clips deleted"));
   const dry = core.formatResultLines({ ...base, removed: 1, dryRun: true }, 2);
   assert.ok(dry.includes("1 silent clip would be deleted"));
+});
+
+test("detailClipId: only detail_clip notifications yield a clip id", () => {
+  assert.equal(core.detailClipId(["detail_clip", "id", 12]), 12);
+  assert.equal(core.detailClipId("detail_clip id 12"), 12);
+  assert.equal(core.detailClipId(["detail_clip", "id", 0]), 0);
+  assert.equal(core.detailClipId(["id", 3]), null, "the observed object's own id is not a clip");
+  assert.equal(core.detailClipId("id 3"), null);
+  assert.equal(core.detailClipId([]), null);
+  assert.equal(core.detailClipId(undefined), null);
+});
+
+const audioTrack = { hasAudioInput: true, hasMidiInput: false, isFoldable: false, isFrozen: false, solo: false };
+const midiTrack = { ...audioTrack, hasAudioInput: false, hasMidiInput: true };
+
+test("trackIgnoreReason: audio tracks are processed, MIDI tracks only with the MIDI toggle", () => {
+  assert.equal(core.trackIgnoreReason(audioTrack, { midi: 0, scope: 0 }), null);
+  assert.equal(core.trackIgnoreReason(midiTrack, { midi: 0, scope: 0 }), "MIDI track, MIDI toggle off");
+  assert.equal(core.trackIgnoreReason(midiTrack, { midi: 1, scope: 0 }), null);
+});
+
+test("trackIgnoreReason: group, frozen, unsoloed and other tracks are ignored with a reason", () => {
+  const all = { midi: 1, scope: 0 };
+  assert.equal(core.trackIgnoreReason({ ...audioTrack, isFoldable: true }, all), "group track");
+  assert.equal(core.trackIgnoreReason({ ...audioTrack, isFrozen: true }, all), "frozen");
+  assert.equal(core.trackIgnoreReason({ ...audioTrack, hasAudioInput: false }, all), "not an audio or MIDI track");
+  assert.equal(core.trackIgnoreReason(audioTrack, { midi: 1, scope: 1 }), "not soloed");
+  assert.equal(core.trackIgnoreReason({ ...audioTrack, solo: true }, { midi: 1, scope: 1 }), null);
+});
+
+test("formatSummary reports ignored tracks next to skipped clips", () => {
+  const stats = { clips: 2, regions: 5, silenceSec: 10, skipped: 0, ignored: 3 };
+  assert.equal(core.formatSummary(stats), "Done: 2 clips → 5 regions, 10s silence removed. 3 tracks ignored (see Max window).");
+  assert.equal(
+    core.formatSummary({ ...stats, skipped: 2, ignored: 1 }),
+    "Done: 2 clips → 5 regions, 10s silence removed. 2 skipped, 1 track ignored (see Max window)."
+  );
+});
+
+test("formatResultLines puts ignored tracks on the last line", () => {
+  const lines = core.formatResultLines({ clips: 2, regions: 5, silenceSec: 10, skipped: 1, ignored: 4 }, 3);
+  assert.equal(lines[lines.length - 1], "1 skipped · 4 tracks ignored · 3.0s");
+  assert.equal(core.formatResultLines({ clips: 2, regions: 5, silenceSec: 10, skipped: 0 }, 3).at(-1), "3.0s");
 });

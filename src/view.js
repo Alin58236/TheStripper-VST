@@ -115,8 +115,8 @@ function progress(frac, ...words) {
   mgraphics.redraw();
 }
 
-function results(clips, regionCount, silenceSec, skipped, elapsedSec, dryRun, removed = 0) {
-  const stats = { clips, regions: regionCount, silenceSec, skipped, removed, dryRun: dryRun == 1 };
+function results(clips, regionCount, silenceSec, skipped, elapsedSec, dryRun, removed = 0, ignored = 0) {
+  const stats = { clips, regions: regionCount, silenceSec, skipped, removed, ignored, dryRun: dryRun == 1 };
   view.mode = "results";
   view.resultLines = formatResultLines(stats, elapsedSec);
   mgraphics.redraw();

@@ -1,6 +1,6 @@
 {
   "name": "the-stripper-m4l",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "The Stripper: Max for Live device that strips silence from arrangement audio clips by splitting them",
   "private": true,
   "license": "MIT",

@@ -1,4 +1,5 @@
 const TOUCH_EPS_SEC = 1e-9;
+const CHAIN_GAP_EPS_SEC = 1e-6;
 
 function windowLevelsDb(channels, windowFrames) {
   const total = channels.length ? channels[0].length : 0;
@@ -109,6 +110,22 @@ function parseIdList(raw) {
     .filter((n) => Number.isFinite(n) && n !== 0);
 }
 
+function trackIgnoreReason(track, settings) {
+  if (track.isFoldable) return "group track";
+  if (track.isFrozen) return "frozen";
+  if (!track.hasAudioInput && !track.hasMidiInput) return "not an audio or MIDI track";
+  if (!track.hasAudioInput && settings.midi != 1) return "MIDI track, MIDI toggle off";
+  if (settings.scope == 1 && !track.solo) return "not soloed";
+  return null;
+}
+
+function detailClipId(args) {
+  const tokens = Array.isArray(args) ? args : typeof args === "string" ? args.split(/\s+/) : [];
+  if (tokens[0] !== "detail_clip") return null;
+  const id = Number(tokens[tokens.indexOf("id") + 1]);
+  return tokens.includes("id") && Number.isFinite(id) ? id : null;
+}
+
 function addedIds(knownIds, currentIds) {
   return currentIds.filter((id) => !knownIds.has(id));
 }
@@ -140,6 +157,16 @@ function planClipEdits(clip, regionsFileSec) {
       destBeat: clip.startTime + (beatStart - clip.loopStart),
       lengthBeats: beatEnd - beatStart,
     };
+  });
+}
+
+function planChainSteps(loopStartSec, regionsFileSec, minProbeSec) {
+  let prevEnd = loopStartSec;
+  return regionsFileSec.map(({ start, end }) => {
+    const gapSec = start - prevEnd;
+    const gap = gapSec > CHAIN_GAP_EPS_SEC ? { start: prevEnd, end: start, probe: gapSec >= minProbeSec } : null;
+    prevEnd = end;
+    return { loopStart: start, loopEnd: end, gap };
   });
 }
 
@@ -234,8 +261,15 @@ function formatSummary(stats) {
   const body = `${clips} → ${stats.regions} ${stats.regions === 1 ? "region" : "regions"}, ${formatDuration(stats.silenceSec)} silence`;
   const head = stats.dryRun ? `Analysis: ${body} would be removed.` : `Done: ${body} removed.`;
   const removed = stats.removed > 0 ? ` ${removedClipsText(stats)}.` : "";
-  const skipped = stats.skipped > 0 ? ` ${stats.skipped} skipped (see Max window).` : "";
-  return head + removed + skipped;
+  const notices = skippedAndIgnored(stats);
+  return head + removed + (notices.length > 0 ? ` ${notices.join(", ")} (see Max window).` : "");
+}
+
+function skippedAndIgnored(stats) {
+  return [
+    ...(stats.skipped > 0 ? [`${stats.skipped} skipped`] : []),
+    ...(stats.ignored > 0 ? [`${plural(stats.ignored, "track")} ignored`] : []),
+  ];
 }
 
 function removedClipsText(stats) {
@@ -286,7 +320,7 @@ function formatResultLines(stats, elapsedSec) {
     `${plural(stats.clips, "clip")} · ${plural(stats.regions, "region")}`,
     `${formatDuration(stats.silenceSec)} silence ${stats.dryRun ? "would be removed" : "removed"}`,
     ...(stats.removed > 0 ? [removedClipsText(stats)] : []),
-    stats.skipped > 0 ? `${stats.skipped} skipped · ${elapsed}` : elapsed,
+    [...skippedAndIgnored(stats), elapsed].join(" · "),
   ];
 }
 
@@ -301,6 +335,8 @@ if (typeof module !== "undefined" && module.exports) {
     parseWarpMarkers,
     parseIdList,
     addedIds,
+    detailClipId,
+    trackIgnoreReason,
     clipAnalysisRange,
     parseNotes,
     msToBeats,
@@ -309,6 +345,7 @@ if (typeof module !== "undefined" && module.exports) {
     planMidiEdits,
     midiPreviewNotes,
     planClipEdits,
+    planChainSteps,
     chunkPlan,
     isAllZero,
     formatSummary,
