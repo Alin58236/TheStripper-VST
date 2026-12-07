@@ -147,20 +147,22 @@ function startJob(dryRun) {
   if (!buf) return setStatus("Not ready");
   runGuarded(() => {
     const song = new LiveAPI("live_set");
+    post(`${dryRun ? "Analyze" : "Strip"}: collecting tracks\n`);
+    const { work, ignored } = collectWork(song);
     job = {
       dryRun,
       tempo: song.get("tempo")[0],
       tempoAutomated: isTempoAutomated(),
-      queue: collectWork(song),
+      queue: work,
       index: 0,
       tracks: new Map(),
       startedAt: Date.now(),
-      stats: { clips: 0, regions: 0, silenceSec: 0, skipped: 0, removed: 0, dryRun },
+      stats: { clips: 0, regions: 0, silenceSec: 0, skipped: 0, removed: 0, ignored, dryRun },
     };
     cancelAnalysis();
     clearPendingAnalysis();
     if (!dryRun) clearPreview();
-    post(`${dryRun ? "Analyze" : "Strip"}: ${job.queue.length} candidate clips\n`);
+    post(`${dryRun ? "Analyze" : "Strip"}: ${job.queue.length} candidate clips, ${ignored} tracks ignored\n`);
     outlet(OUT_VIEW, "progress", 0, "Collecting clips");
     defer(processNext);
   });
@@ -171,7 +173,7 @@ function finishJob() {
   const elapsedSec = (Date.now() - job.startedAt) / 1000;
   const summary = formatSummary(stats);
   post(`${summary} Total time ${elapsedSec.toFixed(1)}s\n`);
-  outlet(OUT_VIEW, "results", stats.clips, stats.regions, stats.silenceSec, stats.skipped, elapsedSec, stats.dryRun ? 1 : 0, stats.removed);
+  outlet(OUT_VIEW, "results", stats.clips, stats.regions, stats.silenceSec, stats.skipped, elapsedSec, stats.dryRun ? 1 : 0, stats.removed, stats.ignored);
   setStatus(summary);
   job = null;
 }
@@ -187,29 +189,34 @@ function isTempoAutomated() {
   return tempo.get("automation_state")[0] != 0;
 }
 
-function acceptsClips(track) {
-  return track.get("has_audio_input")[0] == 1 || (settings.midi == 1 && track.get("has_midi_input")[0] == 1);
-}
-
-function isEligibleTrack(track) {
-  return (
-    acceptsClips(track) &&
-    track.get("is_foldable")[0] == 0 &&
-    track.get("is_frozen")[0] == 0 &&
-    (settings.scope !== 1 || track.get("solo")[0] == 1)
-  );
+function readTrackInfo(track) {
+  return {
+    name: String(track.get("name")[0]),
+    hasAudioInput: track.get("has_audio_input")[0] == 1,
+    hasMidiInput: track.get("has_midi_input")[0] == 1,
+    isFoldable: track.get("is_foldable")[0] == 1,
+    isFrozen: track.get("is_frozen")[0] == 1,
+    solo: track.get("solo")[0] == 1,
+  };
 }
 
 function collectWork(song) {
   const work = [];
+  let ignored = 0;
   for (const trackId of parseIdList(song.get("tracks"))) {
     const track = new LiveAPI("id " + trackId);
-    if (!isEligibleTrack(track)) continue;
-    for (const clipId of parseIdList(track.get("arrangement_clips"))) {
-      work.push({ trackId, clipId });
+    const info = readTrackInfo(track);
+    const reason = trackIgnoreReason(info, settings);
+    if (reason) {
+      ignored++;
+      post(`track "${info.name}": ignored (${reason})\n`);
+      continue;
     }
+    const clipIds = parseIdList(track.get("arrangement_clips"));
+    if (clipIds.length === 0) post(`track "${info.name}": no Arrangement clips (Session View clips aren't processed)\n`);
+    for (const clipId of clipIds) work.push({ trackId, clipId });
   }
-  return work;
+  return { work, ignored };
 }
 
 function processNext() {

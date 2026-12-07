@@ -139,10 +139,14 @@ stateDiagram-v2
   Finished --> Idle: results + summary
 ```
 
-1. **Collect.** Iterate `live_set tracks`. Keep tracks with `has_audio_input == 1` (or
-   `has_midi_input == 1` when the MIDI toggle is on), `is_foldable == 0` (not a group),
-   `is_frozen == 0`, and, when Scope is "Soloed", `solo == 1`.
-   Queue every id in each track's `arrangement_clips`.
+1. **Collect.** Iterate `live_set tracks`. `readTrackInfo` reads name, `has_audio_input`,
+   `has_midi_input`, `is_foldable`, `is_frozen` and `solo`; the pure `trackIgnoreReason` returns
+   "group track", "frozen", "not an audio or MIDI track", "MIDI track, MIDI toggle off" or
+   "not soloed" (Scope "Soloed"), else null. Each ignored track is logged
+   (`track "<name>": ignored (<reason>)`) and counted in `stats.ignored`, which the summary and
+   results report as "N tracks ignored". Kept tracks with no `arrangement_clips` are logged as
+   having no Arrangement clips (a hint that the clips live in Session View). Queue every id in each
+   kept track's `arrangement_clips`.
 2. **Per clip:** `readClip()` reads every property needed up front (§6), then `skipReason()`:
    not audio, looped, non-WAV/AIFF extension, unwarped while tempo is automated
    (`master_track mixer_device song_tempo` → `automation_state != 0`), or warped with fewer than 2 warp markers.

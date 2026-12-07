@@ -109,6 +109,15 @@ function parseIdList(raw) {
     .filter((n) => Number.isFinite(n) && n !== 0);
 }
 
+function trackIgnoreReason(track, settings) {
+  if (track.isFoldable) return "group track";
+  if (track.isFrozen) return "frozen";
+  if (!track.hasAudioInput && !track.hasMidiInput) return "not an audio or MIDI track";
+  if (!track.hasAudioInput && settings.midi != 1) return "MIDI track, MIDI toggle off";
+  if (settings.scope == 1 && !track.solo) return "not soloed";
+  return null;
+}
+
 function detailClipId(args) {
   const tokens = Array.isArray(args) ? args : typeof args === "string" ? args.split(/\s+/) : [];
   if (tokens[0] !== "detail_clip") return null;
@@ -241,8 +250,15 @@ function formatSummary(stats) {
   const body = `${clips} → ${stats.regions} ${stats.regions === 1 ? "region" : "regions"}, ${formatDuration(stats.silenceSec)} silence`;
   const head = stats.dryRun ? `Analysis: ${body} would be removed.` : `Done: ${body} removed.`;
   const removed = stats.removed > 0 ? ` ${removedClipsText(stats)}.` : "";
-  const skipped = stats.skipped > 0 ? ` ${stats.skipped} skipped (see Max window).` : "";
-  return head + removed + skipped;
+  const notices = skippedAndIgnored(stats);
+  return head + removed + (notices.length > 0 ? ` ${notices.join(", ")} (see Max window).` : "");
+}
+
+function skippedAndIgnored(stats) {
+  return [
+    ...(stats.skipped > 0 ? [`${stats.skipped} skipped`] : []),
+    ...(stats.ignored > 0 ? [`${plural(stats.ignored, "track")} ignored`] : []),
+  ];
 }
 
 function removedClipsText(stats) {
@@ -293,7 +309,7 @@ function formatResultLines(stats, elapsedSec) {
     `${plural(stats.clips, "clip")} · ${plural(stats.regions, "region")}`,
     `${formatDuration(stats.silenceSec)} silence ${stats.dryRun ? "would be removed" : "removed"}`,
     ...(stats.removed > 0 ? [removedClipsText(stats)] : []),
-    stats.skipped > 0 ? `${stats.skipped} skipped · ${elapsed}` : elapsed,
+    [...skippedAndIgnored(stats), elapsed].join(" · "),
   ];
 }
 
@@ -309,6 +325,7 @@ if (typeof module !== "undefined" && module.exports) {
     parseIdList,
     addedIds,
     detailClipId,
+    trackIgnoreReason,
     clipAnalysisRange,
     parseNotes,
     msToBeats,

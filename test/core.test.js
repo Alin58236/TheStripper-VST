@@ -516,3 +516,36 @@ test("detailClipId: only detail_clip notifications yield a clip id", () => {
   assert.equal(core.detailClipId([]), null);
   assert.equal(core.detailClipId(undefined), null);
 });
+
+const audioTrack = { hasAudioInput: true, hasMidiInput: false, isFoldable: false, isFrozen: false, solo: false };
+const midiTrack = { ...audioTrack, hasAudioInput: false, hasMidiInput: true };
+
+test("trackIgnoreReason: audio tracks are processed, MIDI tracks only with the MIDI toggle", () => {
+  assert.equal(core.trackIgnoreReason(audioTrack, { midi: 0, scope: 0 }), null);
+  assert.equal(core.trackIgnoreReason(midiTrack, { midi: 0, scope: 0 }), "MIDI track, MIDI toggle off");
+  assert.equal(core.trackIgnoreReason(midiTrack, { midi: 1, scope: 0 }), null);
+});
+
+test("trackIgnoreReason: group, frozen, unsoloed and other tracks are ignored with a reason", () => {
+  const all = { midi: 1, scope: 0 };
+  assert.equal(core.trackIgnoreReason({ ...audioTrack, isFoldable: true }, all), "group track");
+  assert.equal(core.trackIgnoreReason({ ...audioTrack, isFrozen: true }, all), "frozen");
+  assert.equal(core.trackIgnoreReason({ ...audioTrack, hasAudioInput: false }, all), "not an audio or MIDI track");
+  assert.equal(core.trackIgnoreReason(audioTrack, { midi: 1, scope: 1 }), "not soloed");
+  assert.equal(core.trackIgnoreReason({ ...audioTrack, solo: true }, { midi: 1, scope: 1 }), null);
+});
+
+test("formatSummary reports ignored tracks next to skipped clips", () => {
+  const stats = { clips: 2, regions: 5, silenceSec: 10, skipped: 0, ignored: 3 };
+  assert.equal(core.formatSummary(stats), "Done: 2 clips → 5 regions, 10s silence removed. 3 tracks ignored (see Max window).");
+  assert.equal(
+    core.formatSummary({ ...stats, skipped: 2, ignored: 1 }),
+    "Done: 2 clips → 5 regions, 10s silence removed. 2 skipped, 1 track ignored (see Max window)."
+  );
+});
+
+test("formatResultLines puts ignored tracks on the last line", () => {
+  const lines = core.formatResultLines({ clips: 2, regions: 5, silenceSec: 10, skipped: 1, ignored: 4 }, 3);
+  assert.equal(lines[lines.length - 1], "1 skipped · 4 tracks ignored · 3.0s");
+  assert.equal(core.formatResultLines({ clips: 2, regions: 5, silenceSec: 10, skipped: 0 }, 3).at(-1), "3.0s");
+});
