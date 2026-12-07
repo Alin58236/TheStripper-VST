@@ -475,3 +475,34 @@ test("shiftRegions: moves regions by an offset", () => {
   assert.deepEqual(core.shiftRegions([span(4, 5), span(9, 10)], -4), [span(0, 1), span(5, 6)]);
   assert.deepEqual(core.shiftRegions([], -4), []);
 });
+
+test("clipDecision: no regions means the whole clip is silent and is removed", () => {
+  assert.equal(core.clipDecision([], 10), "remove");
+});
+
+test("clipDecision: one region covering the clip keeps it, anything else splits it", () => {
+  assert.equal(core.clipDecision([{ start: 0, end: 10 }], 10), "keep");
+  assert.equal(core.clipDecision([{ start: 0.0005, end: 9.9995 }], 10), "keep");
+  assert.equal(core.clipDecision([{ start: 1, end: 10 }], 10), "split");
+  assert.equal(core.clipDecision([{ start: 0, end: 4 }, { start: 6, end: 10 }], 10), "split");
+});
+
+test("formatSummary reports deleted silent clips", () => {
+  assert.equal(
+    core.formatSummary({ clips: 12, regions: 57, silenceSec: 192, skipped: 0, removed: 2 }),
+    "Done: 12 clips → 57 regions, 3m 12s silence removed. 2 silent clips deleted."
+  );
+  assert.equal(
+    core.formatSummary({ clips: 3, regions: 4, silenceSec: 20, skipped: 1, removed: 1, dryRun: true }),
+    "Analysis: 3 clips → 4 regions, 20s silence would be removed. 1 silent clip would be deleted. 1 skipped (see Max window)."
+  );
+});
+
+test("formatResultLines adds a line for deleted silent clips only when there are any", () => {
+  const base = { clips: 5, regions: 9, silenceSec: 30, skipped: 0 };
+  assert.equal(core.formatResultLines(base, 2).length, 4);
+  const lines = core.formatResultLines({ ...base, removed: 2 }, 2);
+  assert.ok(lines.includes("2 silent clips deleted"));
+  const dry = core.formatResultLines({ ...base, removed: 1, dryRun: true }, 2);
+  assert.ok(dry.includes("1 silent clip would be deleted"));
+});

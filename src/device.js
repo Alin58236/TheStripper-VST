@@ -155,7 +155,7 @@ function startJob(dryRun) {
       index: 0,
       tracks: new Map(),
       startedAt: Date.now(),
-      stats: { clips: 0, regions: 0, silenceSec: 0, skipped: 0, dryRun },
+      stats: { clips: 0, regions: 0, silenceSec: 0, skipped: 0, removed: 0, dryRun },
     };
     cancelAnalysis();
     clearPendingAnalysis();
@@ -171,7 +171,7 @@ function finishJob() {
   const elapsedSec = (Date.now() - job.startedAt) / 1000;
   const summary = formatSummary(stats);
   post(`${summary} Total time ${elapsedSec.toFixed(1)}s\n`);
-  outlet(OUT_VIEW, "results", stats.clips, stats.regions, stats.silenceSec, stats.skipped, elapsedSec, stats.dryRun ? 1 : 0);
+  outlet(OUT_VIEW, "results", stats.clips, stats.regions, stats.silenceSec, stats.skipped, elapsedSec, stats.dryRun ? 1 : 0, stats.removed);
   setStatus(summary);
   job = null;
 }
@@ -419,11 +419,13 @@ function beginAnalysis(item, clip) {
 }
 
 function finishClipAnalysis(item, clip, levels, info, analysisMs) {
-  if (isAllZero(levels)) return skipClip(item, "could not read audio");
+  if (isAllZero(levels) && !isReadableFile(clip.path)) return skipClip(item, "could not read audio");
 
   const { range, windowSec, durationSec } = info;
   const regions = detectRegions(levels, windowSec, durationSec, regionParams());
-  if (isNoOp(regions, durationSec)) return skipClip(item, "nothing to strip");
+  const decision = clipDecision(regions, durationSec);
+  if (decision === "keep") return skipClip(item, "nothing to strip");
+  if (decision === "remove") return removeSilentClip(item, clip, durationSec, analysisMs);
 
   const fileRegions = regions.map((r) => ({ start: r.start + range.startSec, end: r.end + range.startSec }));
   finishClip(item, clip, () => planClipEdits(clip, fileRegions), regions.length, silenceSeconds(regions, durationSec), analysisMs);
@@ -440,6 +442,34 @@ function finishClip(item, clip, planEdits, regionCount, silenceSec, analysisMs) 
   }
   recordClip(clip, regionCount, silenceSec, `analysis ${analysisMs}ms, edit ${Date.now() - editStartedAt}ms`);
   defer(processNext);
+}
+
+function removeSilentClip(item, clip, durationSec, analysisMs) {
+  const editStartedAt = Date.now();
+  if (!job.dryRun) {
+    try {
+      deleteClip(trackContext(item.trackId), clip.id);
+    } catch (error) {
+      return skipClip(item, "delete failed: " + error.message);
+    }
+  }
+  job.stats.clips++;
+  job.stats.removed++;
+  job.stats.silenceSec += durationSec;
+  const action = job.dryRun ? "would be deleted" : "deleted";
+  post(`clip ${clip.id}: entirely silent, ${action} — analysis ${analysisMs}ms, edit ${Date.now() - editStartedAt}ms\n`);
+  defer(processNext);
+}
+
+function isReadableFile(path) {
+  try {
+    const file = new File(path, "read");
+    const readable = file.isopen && file.eof > 0;
+    file.close();
+    return readable;
+  } catch (error) {
+    return false;
+  }
 }
 
 function processMidiClip(item, clip) {
@@ -540,7 +570,7 @@ function showMidiPreview(clip) {
 }
 
 function onPreviewLoaded(clip, levels, info) {
-  if (isAllZero(levels)) return sendEmpty("Could not read audio");
+  if (isAllZero(levels) && !isReadableFile(clip.path)) return sendEmpty("Could not read audio");
   preview = { kind: "audio", clipId: clip.id, levels, windowSec: info.windowSec, durationSec: info.durationSec };
   const envelope = downsampleMax(levels, ENVELOPE_POINTS).map((db) => Math.max(db, ENVELOPE_FLOOR_DB));
   outlet(OUT_VIEW, "clip", info.durationSec, clip.name);

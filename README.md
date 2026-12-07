@@ -95,7 +95,7 @@ Turn **MIDI** on and Analyze / Strip Silence also handle arrangement MIDI clips.
 ## Undo and safety
 
 - **Save before stripping.** The Live API gives devices no way to group edits into one undo step, so undoing a strip can take many Ctrl+Z / Cmd+Z presses. Reverting to your saved set is the fastest way back.
-- **Clips are never deleted outright.** If a whole clip falls below the threshold, it's skipped, not removed. That usually means the threshold is wrong or the file couldn't be read.
+- **Fully silent audio clips are deleted.** A clip with nothing above the threshold (for example a silent part you cut out earlier) is removed entirely, like Strip Silence in Pro Tools. The preview header says **Silent clip · will be deleted**, and **Analyze** reports how many would go, so run it first: a threshold set far too high would make every clip count as silent. If the audio file couldn't be read, the clip is skipped, never deleted. Empty MIDI clips are never deleted.
 - **If an edit fails halfway**, the device puts the original clip back automatically and reports the error.
 - **Your audio files are never modified.** The device only changes which part of the file each clip plays.
 

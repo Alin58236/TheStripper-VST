@@ -299,3 +299,22 @@ test("build succeeds without any environment variables", () => {
   assert.deepEqual(fs.readFileSync(isolated), bytes);
   fs.rmSync(isolated);
 });
+
+test("view flags a fully silent audio clip and reports deleted silent clips in the results", () => {
+  const { context, calls } = loadView();
+  const run = (code) => vm.runInContext(code, context);
+  const shownText = () => calls.filter((c) => c[0] === "show_text").map((c) => c[1]);
+  const paintAfter = (code) => {
+    calls.length = 0;
+    run(code);
+    run("paint()");
+  };
+  paintAfter("clip(10, 'Room tone'); envelope(...Array.from({length: 380}, () => -120)); regions(0, 10)");
+  assert.ok(shownText().some((t) => t.includes("Silent clip") && t.includes("will be deleted")));
+
+  paintAfter("clip(10, 'Vox'); envelope(...Array.from({length: 380}, () => -20)); regions(2, 3, 0, 0.3, 0.6, 1)");
+  assert.ok(!shownText().some((t) => t.includes("Silent clip")));
+
+  paintAfter("results(12, 57, 192, 0, 8.4, 0, 2)");
+  assert.ok(shownText().includes("2 silent clips deleted"));
+});
