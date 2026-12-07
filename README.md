@@ -107,8 +107,9 @@ Some clips are skipped on purpose. They're counted in the results, and the reaso
 |---|---|---|
 | Looped arrangement clips | Splitting a loop is ambiguous | Turn off Loop in the clip view, or consolidate (Ctrl/Cmd+J) first |
 | MP3, FLAC, OGG and other non-WAV/AIFF files | Max can only read WAV and AIFF here | Consolidate the clip (Ctrl/Cmd+J), which renders a WAV |
-| Unwarped clips while the song tempo is automated | Beat positions can't be computed reliably | Turn on Warp for the clip, or remove the tempo automation |
 | "Nothing to strip" | The clip has no silence by your current settings | Lower Min Silence or raise Threshold |
+
+Unwarped clips work while the song tempo is automated; they take a little longer to strip.
 
 **Some tracks are ignored as a whole:** frozen tracks, group tracks, **MIDI tracks** unless the **MIDI** toggle is on, and unsoloed tracks when Scope is **Soloed Tracks**. The results show "N tracks ignored", and the Max Console lists each one with its reason, e.g. `track "Bass": ignored (MIDI track, MIDI toggle off)`. Unfreeze a track to include it. Tracks with no Arrangement clips are logged too. Only clips in the **Arrangement** are processed, on the main lane, not take lanes. Session View clips can be previewed but are not edited.
 

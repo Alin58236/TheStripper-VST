@@ -213,6 +213,35 @@ test("planClipEdits: unwarped at 120 bpm", () => {
   near(plan[1].lengthBeats, 3);
 });
 
+test("planChainSteps: region at clip start has no gap", () => {
+  const steps = core.planChainSteps(1, [{ start: 1, end: 2 }], 0.05);
+  assert.deepEqual(steps, [{ loopStart: 1, loopEnd: 2, gap: null }]);
+});
+
+test("planChainSteps: gaps between regions are probed", () => {
+  const steps = core.planChainSteps(0, [{ start: 1, end: 2 }, { start: 3, end: 4 }], 0.05);
+  assert.deepEqual(steps[0].gap, { start: 0, end: 1, probe: true });
+  assert.deepEqual(steps[1].gap, { start: 2, end: 3, probe: true });
+  assert.equal(steps[1].loopStart, 3);
+  assert.equal(steps[1].loopEnd, 4);
+});
+
+test("planChainSteps: gaps shorter than the minimum probe are not probed", () => {
+  const steps = core.planChainSteps(0, [{ start: 0.02, end: 1 }, { start: 1.1, end: 2 }], 0.05);
+  assert.deepEqual(steps[0].gap, { start: 0, end: 0.02, probe: false });
+  assert.deepEqual(steps[1].gap, { start: 1, end: 1.1, probe: true });
+});
+
+test("planChainSteps: touching regions have no gap", () => {
+  const steps = core.planChainSteps(0, [{ start: 0, end: 1 }, { start: 1 + 1e-9, end: 2 }], 0.05);
+  assert.equal(steps[0].gap, null);
+  assert.equal(steps[1].gap, null);
+});
+
+test("planChainSteps: no regions yields no steps", () => {
+  assert.deepEqual(core.planChainSteps(0, [], 0.05), []);
+});
+
 test("planClipEdits: warped with non-linear markers", () => {
   const clip = {
     warping: true,

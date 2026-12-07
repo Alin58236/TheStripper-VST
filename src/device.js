@@ -10,6 +10,8 @@ const READ_TIMEOUT_MS = 15000;
 const SCRATCH_OFFSET_BEATS = 16;
 const POSITION_EPS_BEATS = 1e-3;
 const LENGTH_TOLERANCE_BEATS = 0.01;
+const MIN_PROBE_SEC = 0.05;
+const CHAIN_END_EPS_SEC = 1e-6;
 const AUDIO_FILE = /\.(wav|wave|aif|aiff)$/i;
 const ENVELOPE_POINTS = 380;
 const ENVELOPE_FLOOR_DB = -120;
@@ -281,7 +283,6 @@ function skipReason(clip, forPreview = false) {
   if (!clip.audio) return "not an audio clip";
   if (clip.looping && !forPreview) return "looped clip";
   if (!AUDIO_FILE.test(clip.path)) return "unsupported file type";
-  if (!clip.warping && !forPreview && job.tempoAutomated) return "unwarped clip under tempo automation";
   if (clip.warping && clip.warpMarkers.length < 2) return "fewer than 2 warp markers";
   return null;
 }
@@ -435,14 +436,23 @@ function finishClipAnalysis(item, clip, levels, info, analysisMs) {
   if (decision === "remove") return removeSilentClip(item, clip, durationSec, analysisMs);
 
   const fileRegions = regions.map((r) => ({ start: r.start + range.startSec, end: r.end + range.startSec }));
-  finishClip(item, clip, () => planClipEdits(clip, fileRegions), regions.length, silenceSeconds(regions, durationSec), analysisMs);
+  finishClip(item, clip, () => stripAudioClip(item.trackId, clip, fileRegions), regions.length, silenceSeconds(regions, durationSec), analysisMs);
 }
 
-function finishClip(item, clip, planEdits, regionCount, silenceSec, analysisMs) {
+function stripAudioClip(trackId, clip, fileRegions) {
+  if (needsTempoChain(clip)) return stripClipChained(trackId, clip, fileRegions);
+  stripClip(trackId, clip, planClipEdits(clip, fileRegions));
+}
+
+function needsTempoChain(clip) {
+  return !clip.warping && job.tempoAutomated;
+}
+
+function finishClip(item, clip, edit, regionCount, silenceSec, analysisMs) {
   const editStartedAt = Date.now();
   if (!job.dryRun) {
     try {
-      stripClip(item.trackId, clip, planEdits());
+      edit();
     } catch (error) {
       return skipClip(item, "edit failed: " + error.message);
     }
@@ -485,7 +495,7 @@ function processMidiClip(item, clip) {
   const regions = midiRegions(clip.notes, start, end, midiParams(clip.tempo));
   if (isNoOp(shiftRegions(regions, -start), end - start)) return skipClip(item, "nothing to strip");
   const silenceSec = beatsToSeconds(silenceSeconds(regions, end - start), clip.tempo);
-  finishClip(item, clip, () => planMidiEdits(clip, regions), regions.length, silenceSec, Date.now() - startedAt);
+  finishClip(item, clip, () => stripClip(item.trackId, clip, planMidiEdits(clip, regions)), regions.length, silenceSec, Date.now() - startedAt);
 }
 
 function regionParams() {
@@ -614,20 +624,65 @@ function sendMidiRegions() {
 // ---- editing ----
 
 function stripClip(trackId, clip, plan) {
+  stripWithScratch(trackId, clip, (ctx, scratch, scratchId, created) => {
+    for (const item of plan) {
+      shapeScratch(scratch, clip, item);
+      created.push(duplicateClip(ctx, scratchId, item.destBeat));
+    }
+  });
+}
+
+function stripClipChained(trackId, clip, fileRegions) {
+  let endBeat = clip.startTime;
+  stripWithScratch(trackId, clip, (ctx, scratch, scratchId, created) => {
+    endBeat = placeChain(ctx, scratch, scratchId, clip, fileRegions, created);
+  });
+  const lastEnd = fileRegions[fileRegions.length - 1].end;
+  const drift = Math.abs(endBeat - clip.endTime);
+  if (Math.abs(lastEnd - clip.loopEnd) < CHAIN_END_EPS_SEC && drift > LENGTH_TOLERANCE_BEATS) {
+    post(`clip ${clip.id}: tempo-map placement drifted by ${drift.toFixed(4)} beats\n`);
+  }
+}
+
+function stripWithScratch(trackId, clip, place) {
   const ctx = trackContext(trackId);
   const scratchId = duplicateClip(ctx, clip.id, ctx.scratchPos);
   deleteClip(ctx, clip.id);
   const scratch = new LiveAPI("id " + scratchId);
   const created = [];
   try {
-    for (const item of plan) {
-      shapeScratch(scratch, clip, item);
-      created.push(duplicateClip(ctx, scratchId, item.destBeat));
-    }
+    place(ctx, scratch, scratchId, created);
     deleteClip(ctx, scratchId);
   } catch (error) {
     restoreClip(ctx, trackId, scratch, scratchId, clip, created, error);
   }
+}
+
+function placeChain(ctx, scratch, scratchId, clip, fileRegions, created) {
+  let cursor = clip.startTime;
+  let beatsPerSec = job.tempo / 60;
+  for (const step of planChainSteps(clip.loopStart, fileRegions, MIN_PROBE_SEC)) {
+    if (step.gap) cursor = advanceOverGap(ctx, scratch, scratchId, clip, created, step.gap, cursor, beatsPerSec);
+    shapeScratch(scratch, clip, { loopStart: step.loopStart, loopEnd: step.loopEnd, lengthBeats: null });
+    const id = duplicateClip(ctx, scratchId, cursor);
+    created.push(id);
+    const placed = new LiveAPI("id " + id);
+    const startBeat = placed.get("start_time")[0];
+    cursor = placed.get("end_time")[0];
+    beatsPerSec = (cursor - startBeat) / (step.loopEnd - step.loopStart);
+  }
+  return cursor;
+}
+
+function advanceOverGap(ctx, scratch, scratchId, clip, created, gap, cursor, beatsPerSec) {
+  if (!gap.probe) return cursor + (gap.end - gap.start) * beatsPerSec;
+  shapeScratch(scratch, clip, { loopStart: gap.start, loopEnd: gap.end, lengthBeats: null });
+  const probeId = duplicateClip(ctx, scratchId, cursor);
+  created.push(probeId);
+  const endBeat = new LiveAPI("id " + probeId).get("end_time")[0];
+  deleteClip(ctx, probeId);
+  created.splice(created.indexOf(probeId), 1);
+  return endBeat;
 }
 
 function trackContext(trackId) {
@@ -645,6 +700,7 @@ function trackContext(trackId) {
 function shapeScratch(scratch, clip, item) {
   setLoopSpan(scratch, clip, item.loopStart, item.loopEnd);
   if (usesBeatMarkers(clip)) setMarkerSpan(scratch, clip, item.loopStart, item.loopEnd);
+  if (item.lengthBeats == null) return;
   const actual = scratch.get("end_time")[0] - scratch.get("start_time")[0];
   if (Math.abs(actual - item.lengthBeats) > LENGTH_TOLERANCE_BEATS) {
     throw new Error(

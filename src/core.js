@@ -1,4 +1,5 @@
 const TOUCH_EPS_SEC = 1e-9;
+const CHAIN_GAP_EPS_SEC = 1e-6;
 
 function windowLevelsDb(channels, windowFrames) {
   const total = channels.length ? channels[0].length : 0;
@@ -156,6 +157,16 @@ function planClipEdits(clip, regionsFileSec) {
       destBeat: clip.startTime + (beatStart - clip.loopStart),
       lengthBeats: beatEnd - beatStart,
     };
+  });
+}
+
+function planChainSteps(loopStartSec, regionsFileSec, minProbeSec) {
+  let prevEnd = loopStartSec;
+  return regionsFileSec.map(({ start, end }) => {
+    const gapSec = start - prevEnd;
+    const gap = gapSec > CHAIN_GAP_EPS_SEC ? { start: prevEnd, end: start, probe: gapSec >= minProbeSec } : null;
+    prevEnd = end;
+    return { loopStart: start, loopEnd: end, gap };
   });
 }
 
@@ -334,6 +345,7 @@ if (typeof module !== "undefined" && module.exports) {
     planMidiEdits,
     midiPreviewNotes,
     planClipEdits,
+    planChainSteps,
     chunkPlan,
     isAllZero,
     formatSummary,
